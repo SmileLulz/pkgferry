@@ -1,0 +1,61 @@
+# Build outputs
+/bin/
+/build/
+/dist/
+/out/
+/release/
+/pkgferry
+
+# Go artifacts
+*.test
+*.out
+*.prof
+*.coverprofile
+coverage.out
+coverage.html
+coverage/
+
+# Go dependencies
+/vendor/
+/.cache/
+
+# Arch Linux build directories
+/packaging/arch/src/
+/packaging/arch/pkg/
+
+# Native packages
+*.deb
+*.rpm
+*.pkg.tar
+*.pkg.tar.*
+*.src.tar.*
+*.sig
+
+# Archives
+*.tar.gz
+*.tar.xz
+*.zip
+*.tgz
+
+# Generated manual pages
+/man/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Operating systems
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.tmp
+*.log

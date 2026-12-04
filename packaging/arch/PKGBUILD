@@ -1,0 +1,224 @@
+# Maintainer: SmileLulz <129508491+SmileLulz@users.noreply.github.com>
+
+# Resolve project root from packaging/arch/PKGBUILD.
+_pkgbuild_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+_project_root="$(realpath "$_pkgbuild_dir/../..")"
+_upstream_version="$(tr -d '[:space:]' < "$_project_root/VERSION" 2>/dev/null || true)"
+
+pkgname=pkgferry
+pkgver="${_upstream_version//-/_}"
+pkgrel=1
+pkgdesc="A lightweight Linux application installer and updater"
+url="https://github.com/SmileLulz/pkgferry"
+license=('GPL-3.0-only')
+
+options=(!lto !debug)
+arch=(
+    'x86_64'
+    'aarch64'
+    'armv7h'
+    'riscv64'
+)
+
+depends=()
+makedepends=(
+    'go'
+    'git'
+)
+
+optdepends=(
+    'bash-completion: Bash completion'
+    'zsh: Zsh completion'
+    'fish: Fish completion'
+)
+
+source=()
+sha256sums=()
+
+prepare() {
+    local build_root="$srcdir/$pkgname"
+    local item
+
+    if [[ -z "$pkgver" ]]; then
+        printf 'Error: VERSION is missing or empty.\n' >&2
+        return 1
+    fi
+
+    if [[ -z "$_upstream_version" || "$_upstream_version" == *:* ]]; then
+        printf 'Error: invalid upstream version.\n' >&2
+        return 1
+    fi
+
+    case "$CARCH" in
+        x86_64|aarch64|armv7h|riscv64)
+            ;;
+        *)
+            printf 'Error: unsupported Arch architecture: %s\n' "$CARCH" >&2
+            return 1
+            ;;
+    esac
+
+    for item in VERSION go.mod go.sum src README.md LICENSE; do
+        if [[ ! -e "$_project_root/$item" ]]; then
+            printf 'Error: required project file missing: %s\n' "$item" >&2
+            return 1
+        fi
+    done
+
+    rm -rf -- "$build_root"
+    mkdir -p "$build_root"
+
+    # Copy only files required to build and package pkgferry.
+    for item in VERSION go.mod go.sum src README.md LICENSE; do
+        cp -a "$_project_root/$item" "$build_root/"
+    done
+
+    cd "$build_root"
+
+    export GOTOOLCHAIN=local
+
+    go mod download
+}
+
+build() {
+    cd "$srcdir/$pkgname"
+
+    export GOTOOLCHAIN=local
+    export CGO_ENABLED=0
+
+    local module_cache
+    local build_cache
+
+    module_cache="$(go env GOMODCACHE)"
+    build_cache="$(go env GOCACHE)"
+
+    case "$module_cache/" in
+        "$srcdir/"*)
+            printf 'Error: Go module cache is inside srcdir: %s\n' \
+                "$module_cache" >&2
+            return 1
+            ;;
+    esac
+
+    case "$build_cache/" in
+        "$srcdir/"*)
+            printf 'Error: Go build cache is inside srcdir: %s\n' \
+                "$build_cache" >&2
+            return 1
+            ;;
+    esac
+
+    export GOMODCACHE="$module_cache"
+    export GOCACHE="$build_cache"
+
+    if [[ "$(go env GOARCH)" == "arm" ]]; then
+        export GOARM=7
+    fi
+
+    local commit
+    local build_date
+    local module
+    local ldflags
+
+    commit="$(
+        git -C "$_project_root" rev-parse --short HEAD 2>/dev/null ||
+        echo unknown
+    )"
+
+    build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    module="$(go list -m)"
+
+    ldflags="-s -w"
+    ldflags+=" -X ${module}/src/cmd.Version=${_upstream_version}"
+    ldflags+=" -X ${module}/src/cmd.Commit=${commit}"
+    ldflags+=" -X ${module}/src/cmd.BuildDate=${build_date}"
+
+    echo "Building pkgferry ${_upstream_version}..."
+
+    go build \
+        -trimpath \
+        -buildvcs=false \
+        -ldflags "$ldflags" \
+        -o pkgferry \
+        ./src
+
+    local package_home
+
+    package_home="$(mktemp -d "${TMPDIR:-/tmp}/pkgferry-package.XXXXXX")"
+
+    if ! (
+        export XDG_CONFIG_HOME="$package_home/config"
+        export XDG_STATE_HOME="$package_home/state"
+        export XDG_DATA_HOME="$package_home/data"
+
+        # Generate manual pages.
+        mkdir -p man
+        ./pkgferry man man >/dev/null
+
+        # Generate shell completions.
+        mkdir -p completions
+
+        ./pkgferry completion bash \
+            > completions/pkgferry.bash
+
+        ./pkgferry completion zsh \
+            > completions/_pkgferry
+
+        ./pkgferry completion fish \
+            > completions/pkgferry.fish
+    ); then
+        rm -rf -- "$package_home"
+        return 1
+    fi
+
+    rm -rf -- "$package_home"
+}
+
+check() {
+    cd "$srcdir/$pkgname"
+
+    export GOTOOLCHAIN=local
+
+    go test ./...
+}
+
+package() {
+    cd "$srcdir/$pkgname"
+
+    # Main executable.
+    install -Dm755 \
+        pkgferry \
+        "$pkgdir/usr/bin/pkgferry"
+
+    # Manual pages.
+    if compgen -G "man/*.1" >/dev/null; then
+        install -Dm644 \
+            -t "$pkgdir/usr/share/man/man1" \
+            man/*.1
+    fi
+
+    # Bash completion.
+    install -Dm644 \
+        completions/pkgferry.bash \
+        "$pkgdir/usr/share/bash-completion/completions/pkgferry"
+
+    # Zsh completion.
+    install -Dm644 \
+        completions/_pkgferry \
+        "$pkgdir/usr/share/zsh/site-functions/_pkgferry"
+
+    # Fish completion.
+    install -Dm644 \
+        completions/pkgferry.fish \
+        "$pkgdir/usr/share/fish/vendor_completions.d/pkgferry.fish"
+
+    # License.
+    install -Dm644 \
+        LICENSE \
+        "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+    # Documentation.
+    install -Dm644 \
+        README.md \
+        "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

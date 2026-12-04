@@ -1,0 +1,55 @@
+name: pkgferry
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: "1"
+maintainer: SmileLulz <129508491+SmileLulz@users.noreply.github.com>
+description: A lightweight git release installer backend for Linux
+homepage: https://github.com/SmileLulz/pkgferry
+license: GPL-3.0-only
+section: utils
+priority: optional
+
+contents:
+  # Main executable
+  - src: ./pkgferry
+    dst: /usr/bin/pkgferry
+    file_info:
+      mode: 0755
+
+  # Manual pages
+  - src: ./build/package-assets/man/*.1
+    dst: /usr/share/man/man1/
+    file_info:
+      mode: 0644
+
+  # Bash completion
+  - src: ./build/package-assets/completions/pkgferry.bash
+    dst: /usr/share/bash-completion/completions/pkgferry
+    file_info:
+      mode: 0644
+
+  # Zsh completion
+  - src: ./build/package-assets/completions/_pkgferry
+    dst: /usr/share/zsh/site-functions/_pkgferry
+    file_info:
+      mode: 0644
+
+  # Fish completion
+  - src: ./build/package-assets/completions/pkgferry.fish
+    dst: /usr/share/fish/vendor_completions.d/pkgferry.fish
+    file_info:
+      mode: 0644
+
+  # License
+  - src: ./LICENSE
+    dst: /usr/share/licenses/pkgferry/LICENSE
+    type: license
+
+  # README
+  - src: ./README.md
+    dst: /usr/share/doc/pkgferry/README.md
+    type: doc
+    file_info:
+      mode: 0644
