@@ -18,11 +18,6 @@ import (
 	"github.com/SmileLulz/pkgferry/src/installer/integrity"
 )
 
-const (
-	maxEmbeddedSignatureSize = 256 << 10
-	maxEmbeddedKeySize       = 512 << 10
-)
-
 var fingerprintPattern = regexp.MustCompile(`(?i)^[0-9a-f]{40}$|^[0-9a-f]{64}$`)
 
 var errEmbeddedDigestOnly = errors.New(
@@ -62,7 +57,7 @@ func embeddedSignature(imagePath string) (*embeddedSignatureData, error) {
 		return nil, nil
 	}
 
-	if len(signature) > maxEmbeddedSignatureSize {
+	if len(signature) > integrity.MaxSignatureSize {
 		return nil, fmt.Errorf("embedded signature exceeds size limit")
 	}
 
@@ -76,7 +71,7 @@ func embeddedSignature(imagePath string) (*embeddedSignatureData, error) {
 
 		publicKey = bytes.TrimRight(publicKey, "\x00\r\n ")
 
-		if len(publicKey) > maxEmbeddedKeySize {
+		if len(publicKey) > integrity.MaxPublicKeySize {
 			return nil, fmt.Errorf("embedded public key exceeds size limit")
 		}
 	}
@@ -315,7 +310,7 @@ func verifyEmbeddedSignature(
 		signatureText = strings.TrimSpace(signatureText[len("sha256:"):])
 	}
 
-	if plainSHA256.MatchString(signatureText) {
+	if isSHA256Digest(signatureText) {
 		for _, digest := range digests {
 			if strings.EqualFold(signatureText, digest) {
 				return "", errEmbeddedDigestOnly
@@ -355,4 +350,13 @@ func verifyEmbeddedSignature(
 	}
 
 	return "", fmt.Errorf("embedded AppImage signature: %w", lastErr)
+}
+
+func isSHA256Digest(value string) bool {
+	if len(value) != sha256.Size*2 {
+		return false
+	}
+
+	_, err := hex.DecodeString(value)
+	return err == nil
 }

@@ -16,6 +16,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/SmileLulz/pkgferry/src/installer/integrity"
 )
 
 const defaultMaxDownloadBytes int64 = 4 << 30
@@ -106,7 +108,7 @@ func NewManager(options ManagerOptions) (*Manager, error) {
 	}
 
 	return &Manager{
-		client:   source.client,
+		client:   source.Client(),
 		source:   source,
 		stateDir: filepath.Clean(stateDir),
 		maxBytes: maxBytes,
@@ -259,7 +261,7 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		existingHash == oldState.SHA256 {
 
 		if checksumURL != "" {
-			if err := verifyPublisherChecksum(
+			if err := integrity.VerifySHA256(
 				ctx,
 				m.client,
 				checksumURL,
@@ -335,7 +337,7 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 	defer os.Remove(tempPath)
 
 	if checksumURL != "" {
-		if err := verifyPublisherChecksum(
+		if err := integrity.VerifySHA256(
 			ctx,
 			m.client,
 			checksumURL,
@@ -523,15 +525,12 @@ func (m *Manager) verifySignatures(
 	var detachedSignature []byte
 
 	if signatureURL != "" {
-		detachedSignature, err = fetchResource(
+		detachedSignature, err = integrity.FetchResource(
 			ctx,
 			m.client,
 			signatureURL,
-			maxEmbeddedSignatureSize,
+			integrity.MaxSignatureSize,
 		)
-		if err != nil {
-			return false, "", fmt.Errorf("fetch detached signature: %w", err)
-		}
 	}
 
 	publicKey := []byte(nil)
@@ -541,7 +540,12 @@ func (m *Manager) verifySignatures(
 	}
 
 	if publicKeyURL != "" {
-		publicKey, err = fetchResource(ctx, m.client, publicKeyURL, maxEmbeddedKeySize)
+		publicKey, err = integrity.FetchResource(
+			ctx,
+			m.client,
+			publicKeyURL,
+			integrity.MaxPublicKeySize,
+		)
 		if err != nil {
 			return false, "", fmt.Errorf("fetch publisher public key: %w", err)
 		}
@@ -626,7 +630,7 @@ func (m *Manager) download(
 	installDir string,
 	appID string,
 ) (string, string, error) {
-	if _, err := validateResourceURL(assetURL); err != nil {
+	if _, err := integrity.ValidateURL(assetURL); err != nil {
 		return "", "", fmt.Errorf("invalid AppImage download URL: %w", err)
 	}
 

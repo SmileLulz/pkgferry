@@ -4,11 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
-	"regexp"
 	"strings"
-
-	"golang.org/x/net/html"
 
 	"github.com/SmileLulz/pkgferry/src/installer/discovery"
 )
@@ -31,17 +27,21 @@ type ResolveOptions struct {
 }
 
 type HTMLSource struct {
-	client *http.Client
 	source *discovery.Source
 }
 
 func NewHTMLSource(client *http.Client) *HTMLSource {
-	source := discovery.NewSource(client)
-
 	return &HTMLSource{
-		client: source.Client(),
-		source: source,
+		source: discovery.NewSource(client),
 	}
+}
+
+func (s *HTMLSource) Client() *http.Client {
+	if s == nil || s.source == nil {
+		return nil
+	}
+
+	return s.source.Client()
 }
 
 func (s *HTMLSource) Resolve(
@@ -135,30 +135,4 @@ func (s *HTMLSource) ResolveWithOptions(ctx context.Context, options ResolveOpti
 		SignatureURL: discovery.SelectRelatedURL(page.Signatures, selected.Name),
 		PublicKeyURL: discovery.SelectRelatedURL(page.PublicKeys, selected.Name),
 	}, nil
-}
-
-// Compatibility wrappers
-
-func normalizeReleaseURL(raw string) (*url.URL, error) {
-	return discovery.NormalizeReleaseURL(raw)
-}
-
-func normalizeReleaseListingURL(raw string) (*url.URL, error) {
-	return discovery.NormalizeReleaseListingURL(raw)
-}
-
-func releaseTagFromURL(target, listing *url.URL) (string, bool) {
-	return discovery.ReleaseTagFromURL(target, listing)
-}
-
-func findReleasePage(
-	document *html.Node,
-	listingURL *url.URL,
-	tagPattern *regexp.Regexp,
-) (*url.URL, string, error) {
-	return discovery.FindReleasePage(document, listingURL, tagPattern)
-}
-
-func versionFromURL(raw string) string {
-	return discovery.VersionFromURL(raw)
 }

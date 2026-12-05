@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/SmileLulz/pkgferry/src/installer/discovery"
 )
 
 func TestResolveSelectsCorrectArchitecture(t *testing.T) {
@@ -226,17 +228,17 @@ func TestVersionFromURL(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := versionFromURL(test.url)
+			got := discovery.VersionFromURL(test.url)
 
 			if got != test.want {
-				t.Errorf("versionFromURL() = %q, want %q", got, test.want)
+				t.Errorf("discovery.VersionFromURL() = %q, want %q", got, test.want)
 			}
 		})
 	}
 }
 
 func TestNormalizeGitHubRepositoryURL(t *testing.T) {
-	got, err := normalizeReleaseURL("https://github.com/example/project")
+	got, err := discovery.NormalizeReleaseURL("https://github.com/example/project")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +251,7 @@ func TestNormalizeGitHubRepositoryURL(t *testing.T) {
 }
 
 func TestNormalizeGitLabRepositoryURL(t *testing.T) {
-	got, err := normalizeReleaseURL("https://gitlab.com/example/project")
+	got, err := discovery.NormalizeReleaseURL("https://gitlab.com/example/project")
 	if err != nil {
 		t.Fatal(err)
 	}

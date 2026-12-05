@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/SmileLulz/pkgferry/src/installer/integrity"
 )
 
 const (
@@ -619,6 +621,24 @@ func prepareDesktopIntegration(
 	}
 
 	return result, nil
+}
+
+func fetchExternalIcon(
+	ctx context.Context,
+	client *http.Client,
+	iconURL string,
+) ([]byte, string, error) {
+	data, err := integrity.FetchResource(ctx, client, iconURL, maxIconFileSize)
+	if err != nil {
+		return nil, "", fmt.Errorf("download application icon: %w", err)
+	}
+
+	ext, err := validateIcon(data)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return data, ext, nil
 }
 
 func escapeDesktopValue(value string) string {

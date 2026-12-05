@@ -10,11 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SmileLulz/pkgferry/src/installer/discovery"
 	"golang.org/x/net/html"
 )
 
 func TestNormalizeGitHubReleaseListingURL(t *testing.T) {
-	got, err := normalizeReleaseListingURL("https://github.com/ente/ente/releases/latest")
+	got, err := discovery.NormalizeReleaseListingURL("https://github.com/ente/ente/releases/latest")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +28,7 @@ func TestNormalizeGitHubReleaseListingURL(t *testing.T) {
 }
 
 func TestNormalizeGitLabReleaseListingURL(t *testing.T) {
-	got, err := normalizeReleaseListingURL(
+	got, err := discovery.NormalizeReleaseListingURL(
 		"https://gitlab.com/group/project/-/releases/permalink/latest",
 	)
 	if err != nil {
@@ -49,7 +50,7 @@ func TestNormalizeReleaseListingRejectsSpecificRelease(t *testing.T) {
 
 	for _, raw := range tests {
 		t.Run(raw, func(t *testing.T) {
-			_, err := normalizeReleaseListingURL(raw)
+			_, err := discovery.NormalizeReleaseListingURL(raw)
 
 			if err == nil {
 				t.Fatal("expected specific release URL rejection")
@@ -91,7 +92,7 @@ func TestFindReleasePageSelectsMatchingChannel(t *testing.T) {
 
 	pattern := regexp.MustCompile(`^auth-v[0-9]+\.[0-9]+\.[0-9]+$`)
 
-	selectedURL, tag, err := findReleasePage(document, listingURL, pattern)
+	selectedURL, tag, err := discovery.FindReleasePage(document, listingURL, pattern)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +130,7 @@ func TestFindReleasePageSelectsNewestMatchingTag(t *testing.T) {
 
 	pattern := regexp.MustCompile(`^auth-v[0-9]+\.[0-9]+\.[0-9]+$`)
 
-	_, tag, err := findReleasePage(document, listingURL, pattern)
+	_, tag, err := discovery.FindReleasePage(document, listingURL, pattern)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +154,7 @@ func TestFindReleasePageRejectsNoMatchingTag(t *testing.T) {
 
 	pattern := regexp.MustCompile(`^auth-v`)
 
-	_, _, err = findReleasePage(document, listingURL, pattern)
+	_, _, err = discovery.FindReleasePage(document, listingURL, pattern)
 
 	if err == nil {
 		t.Fatal("expected no matching release error")

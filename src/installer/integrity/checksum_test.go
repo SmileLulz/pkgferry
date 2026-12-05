@@ -1,4 +1,4 @@
-package appimage
+package integrity
 
 import (
 	"crypto/sha256"
@@ -6,13 +6,16 @@ import (
 	"testing"
 )
 
-func TestParseSHA256GNUFormat(t *testing.T) {
-	expected := sha256.Sum256([]byte("test"))
-	digest := hex.EncodeToString(expected[:])
+func testDigest(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
+}
 
+func TestParseSHA256GNUFormat(t *testing.T) {
+	digest := testDigest("test")
 	data := []byte(digest + "  ente-auth.AppImage\n")
 
-	got, err := parseSHA256(data, "ente-auth.AppImage")
+	got, err := ParseSHA256(data, "ente-auth.AppImage")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,12 +26,10 @@ func TestParseSHA256GNUFormat(t *testing.T) {
 }
 
 func TestParseSHA256BSDFormat(t *testing.T) {
-	expected := sha256.Sum256([]byte("test"))
-	digest := hex.EncodeToString(expected[:])
-
+	digest := testDigest("test")
 	data := []byte("SHA256 (ente-auth.AppImage) = " + digest + "\n")
 
-	got, err := parseSHA256(data, "ente-auth.AppImage")
+	got, err := ParseSHA256(data, "ente-auth.AppImage")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,10 +40,9 @@ func TestParseSHA256BSDFormat(t *testing.T) {
 }
 
 func TestParseSHA256WithoutFilename(t *testing.T) {
-	expected := sha256.Sum256([]byte("test"))
-	digest := hex.EncodeToString(expected[:])
+	digest := testDigest("test")
 
-	got, err := parseSHA256([]byte(digest+"\n"), "application.AppImage")
+	got, err := ParseSHA256([]byte(digest+"\n"), "application.AppImage")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,30 +53,26 @@ func TestParseSHA256WithoutFilename(t *testing.T) {
 }
 
 func TestParseSHA256AmbiguousEntries(t *testing.T) {
-	first := sha256.Sum256([]byte("first"))
-	second := sha256.Sum256([]byte("second"))
-
 	data := []byte(
-		hex.EncodeToString(first[:]) + "  first.AppImage\n" +
-			hex.EncodeToString(second[:]) + "  second.AppImage\n",
+		testDigest("first") + "  first.AppImage\n" +
+			testDigest("second") + "  second.AppImage\n",
 	)
 
-	_, err := parseSHA256(data, "missing.AppImage")
-
+	_, err := ParseSHA256(data, "missing.AppImage")
 	if err == nil {
 		t.Fatal("expected ambiguity error")
 	}
 }
 
 func TestParseSHA256RejectsInvalidData(t *testing.T) {
-	_, err := parseSHA256([]byte("not a checksum\n"), "application.AppImage")
+	_, err := ParseSHA256([]byte("not a checksum\n"), "application.AppImage")
 
 	if err == nil {
 		t.Fatal("expected invalid checksum error")
 	}
 }
 
-func TestValidateResourceURL(t *testing.T) {
+func TestValidateURL(t *testing.T) {
 	tests := []struct {
 		url     string
 		wantErr bool
@@ -91,10 +87,10 @@ func TestValidateResourceURL(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.url, func(t *testing.T) {
-			_, err := validateResourceURL(test.url)
+			_, err := ValidateURL(test.url)
 
 			if (err != nil) != test.wantErr {
-				t.Fatalf("validateResourceURL() error = %v, wantErr %v", err, test.wantErr)
+				t.Fatalf("ValidateURL() error = %v, wantErr %v", err, test.wantErr)
 			}
 		})
 	}
