@@ -61,7 +61,6 @@ for target in "${TARGETS[@]}"; do
         ./src
 done
 
-# Generate SHA-256 checksums.
 files=()
 
 for file in "$OUTDIR"/*; do

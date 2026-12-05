@@ -116,10 +116,7 @@ func ExpandHome(value string) (string, error) {
 	}
 
 	if value != "~" && !strings.HasPrefix(value, "~/") {
-		return "", fmt.Errorf(
-			"unsupported home expansion %q: use ~ or ~/path",
-			value,
-		)
+		return "", fmt.Errorf("unsupported home expansion %q: use ~ or ~/path", value)
 	}
 
 	home, err := Home()
@@ -131,7 +128,5 @@ func ExpandHome(value string) (string, error) {
 		return filepath.Clean(home), nil
 	}
 
-	return filepath.Clean(
-		filepath.Join(home, filepath.FromSlash(value[2:])),
-	), nil
+	return filepath.Clean(filepath.Join(home, filepath.FromSlash(value[2:]))), nil
 }

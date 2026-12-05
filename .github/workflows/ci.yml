@@ -21,7 +21,6 @@ concurrency:
 jobs:
   test:
     name: Linux CI
-
     runs-on: ubuntu-latest
 
     steps:

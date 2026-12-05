@@ -8,9 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,37 +20,44 @@ import (
 
 const defaultMaxDownloadBytes int64 = 4 << 30
 
-var appIDPattern = regexp.MustCompile(
-	`^[a-z0-9][a-z0-9._-]{0,63}$`,
-)
+var appIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
-// Request describes an AppImage installation.
 type Request struct {
-	ID           string
-	Name         string
-	ReleaseURL   string
-	AssetPattern string
-	InstallDir   string
+	ID              string
+	Name            string
+	ReleaseURL      string
+	ReleaseTagRegex string
+	AssetPattern    string
+
+	InstallDir          string
+	InstallDirSubfolder bool
+
+	ChecksumURL      string
+	SignatureURL     string
+	PublicKeyURL     string
+	GPGFingerprint   string
+	RequireSignature bool
+
+	IconURL string
 }
 
-// Result describes the outcome of an installation operation.
 type Result struct {
-	Action  string
-	ID      string
-	Name    string
-	Version string
-	Path    string
-	SHA256  string
+	Action      string
+	ID          string
+	Name        string
+	Version     string
+	Path        string
+	SHA256      string
+	DesktopPath string
+	IconPath    string
 }
 
-// ManagerOptions configures the AppImage manager.
 type ManagerOptions struct {
 	Client           *http.Client
 	StateDir         string
 	MaxDownloadBytes int64
 }
 
-// Manager installs and updates AppImages.
 type Manager struct {
 	client   *http.Client
 	source   *HTMLSource
@@ -60,18 +65,29 @@ type Manager struct {
 	maxBytes int64
 }
 
-// installState records the currently installed application.
 type installState struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Version     string    `json:"version"`
-	AssetURL    string    `json:"asset_url"`
-	InstallPath string    `json:"install_path"`
-	SHA256      string    `json:"sha256"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	AssetURL    string `json:"asset_url"`
+	AssetName   string `json:"asset_name"`
+	InstallPath string `json:"install_path"`
+	SHA256      string `json:"sha256"`
+
+	ChecksumURL         string `json:"checksum_url,omitempty"`
+	SignatureURL        string `json:"signature_url,omitempty"`
+	PublicKeyURL        string `json:"public_key_url,omitempty"`
+	GPGFingerprint      string `json:"gpg_fingerprint,omitempty"`
+	SignatureVerified   bool   `json:"signature_verified"`
+	VerifiedFingerprint string `json:"verified_fingerprint,omitempty"`
+
+	IconURL     string `json:"icon_url,omitempty"`
+	DesktopPath string `json:"desktop_path,omitempty"`
+	IconPath    string `json:"icon_path,omitempty"`
+
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// NewManager creates an AppImage manager.
 func NewManager(options ManagerOptions) (*Manager, error) {
 	if strings.TrimSpace(options.StateDir) == "" {
 		return nil, fmt.Errorf("state directory must not be empty")
@@ -82,62 +98,58 @@ func NewManager(options ManagerOptions) (*Manager, error) {
 		return nil, fmt.Errorf("resolve state directory: %w", err)
 	}
 
-	client := options.Client
-
-	if client == nil {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.ResponseHeaderTimeout = 30 * time.Second
-
-		dialer := &net.Dialer{
-			Timeout:   30 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}
-
-		transport.DialContext = dialer.DialContext
-
-		client = &http.Client{
-			Transport: transport,
-		}
-	}
-
-	client = safeHTTPClient(client)
+	source := NewHTMLSource(options.Client)
 
 	maxBytes := options.MaxDownloadBytes
-
 	if maxBytes <= 0 {
 		maxBytes = defaultMaxDownloadBytes
 	}
 
 	return &Manager{
-		client:   client,
-		source:   NewHTMLSource(client),
+		client:   source.client,
+		source:   source,
 		stateDir: filepath.Clean(stateDir),
 		maxBytes: maxBytes,
 	}, nil
 }
 
-// Install installs or updates an AppImage.
-//
-// This is intentionally the only installation operation. Running it again
-// checks the release page and updates the existing installation if required.
-func (m *Manager) Install(
-	ctx context.Context,
-	request Request,
-) (*Result, error) {
+func safeInstallFolderName(name, id string) string {
+	name = strings.TrimSpace(name)
+
+	name = strings.NewReplacer("/", "-", "\\", "-").Replace(name)
+
+	name = strings.Map(func(r rune) rune {
+		if r == 0 || r < 0x20 || r == 0x7f {
+			return '-'
+		}
+
+		return r
+	}, name)
+
+	name = strings.Trim(name, " .")
+
+	if name == "" || name == "." || name == ".." {
+		return id
+	}
+
+	return name
+}
+
+func (m *Manager) Install(ctx context.Context, request Request) (*Result, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("context must not be nil")
 	}
 
-	if m == nil || m.source == nil {
+	if m == nil || m.source == nil || m.client == nil {
 		return nil, fmt.Errorf("AppImage manager is not initialized")
 	}
 
+	if runtime.GOOS != "linux" {
+		return nil, fmt.Errorf("AppImage installation requires Linux")
+	}
+
 	if !appIDPattern.MatchString(request.ID) {
-		return nil, fmt.Errorf(
-			"invalid application ID %q: use lowercase letters, numbers, "+
-				"dots, underscores, and hyphens",
-			request.ID,
-		)
+		return nil, fmt.Errorf("invalid application ID %q", request.ID)
 	}
 
 	if strings.TrimSpace(request.Name) == "" {
@@ -157,50 +169,39 @@ func (m *Manager) Install(
 		return nil, fmt.Errorf("resolve installation directory: %w", err)
 	}
 
+	if request.InstallDirSubfolder {
+		installDir = filepath.Join(installDir, safeInstallFolderName(request.Name, request.ID))
+	}
+
 	installDir = filepath.Clean(installDir)
 
 	if err := os.MkdirAll(installDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create installation directory: %w", err)
 	}
 
-	destination := filepath.Join(
-		installDir,
-		request.ID+".AppImage",
-	)
-
 	if err := os.MkdirAll(m.stateDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create state directory: %w", err)
 	}
 
-	statePath := filepath.Join(
-		m.stateDir,
-		request.ID+".json",
+	destination := filepath.Join(installDir, request.ID+".AppImage")
+
+	statePath := filepath.Join(m.stateDir, request.ID+".json")
+
+	var (
+		existing     bool
+		existingHash string
 	)
-
-	oldState, stateExists, err := readState(statePath)
-	if err != nil {
-		return nil, err
-	}
-
-	// Check the current destination without following symlinks.
-	existing := false
-	var existingHash string
 
 	info, err := os.Lstat(destination)
 
-	if err == nil {
+	switch {
+	case err == nil:
 		if info.Mode()&os.ModeSymlink != 0 {
-			return nil, fmt.Errorf(
-				"installation destination is a symbolic link: %s",
-				destination,
-			)
+			return nil, fmt.Errorf("installation destination is a symbolic link")
 		}
 
 		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf(
-				"installation destination is not a regular file: %s",
-				destination,
-			)
+			return nil, fmt.Errorf("installation destination is not a regular file")
 		}
 
 		existing = true
@@ -209,23 +210,46 @@ func (m *Manager) Install(
 		if err != nil {
 			return nil, fmt.Errorf("inspect existing AppImage: %w", err)
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+
+	case errors.Is(err, os.ErrNotExist):
+		existing = false
+
+	default:
 		return nil, fmt.Errorf("inspect installation destination: %w", err)
 	}
 
-	// Discover the appropriate release asset.
-	release, err := m.source.Resolve(
-		ctx,
-		request.ReleaseURL,
-		request.AssetPattern,
-		runtime.GOARCH,
-	)
+	oldState, stateExists, err := readState(statePath)
 	if err != nil {
-		return nil, fmt.Errorf("resolve AppImage release: %w", err)
+		return nil, err
 	}
 
-	// A known immutable release with a matching local hash can be skipped.
-	// Unknown versions intentionally don't use this shortcut.
+	release, err := m.source.ResolveWithOptions(
+		ctx, ResolveOptions{
+			ReleaseURL:      request.ReleaseURL,
+			ReleaseTagRegex: request.ReleaseTagRegex,
+			AssetPattern:    request.AssetPattern,
+			Architecture:    runtime.GOARCH,
+		},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("resolve release: %w", err)
+	}
+
+	checksumURL := request.ChecksumURL
+	if checksumURL == "" {
+		checksumURL = release.ChecksumURL
+	}
+
+	signatureURL := request.SignatureURL
+	if signatureURL == "" {
+		signatureURL = release.SignatureURL
+	}
+
+	publicKeyURL := request.PublicKeyURL
+	if publicKeyURL == "" {
+		publicKeyURL = release.PublicKeyURL
+	}
+
 	if existing &&
 		stateExists &&
 		release.Version != "latest" &&
@@ -234,110 +258,385 @@ func (m *Manager) Install(
 		oldState.SHA256 != "" &&
 		existingHash == oldState.SHA256 {
 
+		if checksumURL != "" {
+			if err := verifyPublisherChecksum(
+				ctx,
+				m.client,
+				checksumURL,
+				release.AssetName,
+				existingHash,
+			); err != nil {
+				return nil, err
+			}
+		}
+
+		verified, fingerprint, err := m.verifySignatures(
+			ctx,
+			destination,
+			signatureURL,
+			publicKeyURL,
+			request.GPGFingerprint,
+			request.RequireSignature,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		if request.RequireSignature && !verified {
+			return nil, fmt.Errorf("required publisher signature was not verified")
+		}
+
+		desktop, err := prepareDesktopIntegration(ctx, request, destination, m.client)
+		if err != nil {
+			return nil, fmt.Errorf("prepare desktop integration: %w", err)
+		}
+
+		desktopResult, err := installDesktopIntegration(request.ID, request.Name, destination, desktop)
+		if err != nil {
+			return nil, fmt.Errorf("refresh desktop integration: %w", err)
+		}
+
+		if err := removeOldManagedIcon(oldState.IconPath, desktopResult.IconPath); err != nil {
+			return nil, err
+		}
+
+		oldState.Name = request.Name
+		oldState.ChecksumURL = checksumURL
+		oldState.SignatureURL = signatureURL
+		oldState.PublicKeyURL = publicKeyURL
+		oldState.GPGFingerprint = request.GPGFingerprint
+		oldState.SignatureVerified = verified
+		oldState.VerifiedFingerprint = fingerprint
+		oldState.IconURL = request.IconURL
+		oldState.DesktopPath = desktopResult.DesktopPath
+		oldState.IconPath = desktopResult.IconPath
+		oldState.UpdatedAt = time.Now().UTC()
+
+		if err := writeState(statePath, *oldState); err != nil {
+			return nil, fmt.Errorf("update installation state: %w", err)
+		}
+
 		return &Result{
-			Action:  "up-to-date",
-			ID:      request.ID,
-			Name:    request.Name,
-			Version: release.Version,
-			Path:    destination,
-			SHA256:  existingHash,
+			Action:      "up-to-date",
+			ID:          request.ID,
+			Name:        request.Name,
+			Version:     release.Version,
+			Path:        destination,
+			SHA256:      existingHash,
+			DesktopPath: desktopResult.DesktopPath,
+			IconPath:    desktopResult.IconPath,
 		}, nil
 	}
 
-	tempPath, digest, err := m.download(
+	tempPath, digest, err := m.download(ctx, release.AssetURL, installDir, request.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tempPath)
+
+	if checksumURL != "" {
+		if err := verifyPublisherChecksum(
+			ctx,
+			m.client,
+			checksumURL,
+			release.AssetName,
+			digest,
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	verified, fingerprint, err := m.verifySignatures(
 		ctx,
-		release.AssetURL,
-		installDir,
-		request.ID,
+		tempPath,
+		signatureURL,
+		publicKeyURL,
+		request.GPGFingerprint,
+		request.RequireSignature,
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	defer os.Remove(tempPath)
-
-	newState := installState{
-		ID:          request.ID,
-		Name:        request.Name,
-		Version:     release.Version,
-		AssetURL:    release.AssetURL,
-		InstallPath: destination,
-		SHA256:      digest,
-		UpdatedAt:   time.Now().UTC(),
+	if request.RequireSignature && !verified {
+		return nil, fmt.Errorf("required publisher signature was not verified")
 	}
 
-	// Generic release pages may not expose a version or may use a stable
-	// download URL. Compare actual content instead of reinstalling identical
-	// files on every invocation.
-	if existing &&
-		stateExists &&
-		oldState.SHA256 != "" &&
-		oldState.SHA256 == digest &&
-		existingHash == digest {
+	version := release.Version
+	if version == "" {
+		version = "latest"
+	}
+
+	newState := installState{
+		ID:                  request.ID,
+		Name:                request.Name,
+		Version:             version,
+		AssetURL:            release.AssetURL,
+		AssetName:           release.AssetName,
+		InstallPath:         destination,
+		SHA256:              digest,
+		ChecksumURL:         checksumURL,
+		SignatureURL:        signatureURL,
+		PublicKeyURL:        publicKeyURL,
+		GPGFingerprint:      request.GPGFingerprint,
+		SignatureVerified:   verified,
+		VerifiedFingerprint: fingerprint,
+		IconURL:             request.IconURL,
+		UpdatedAt:           time.Now().UTC(),
+	}
+
+	desktop, err := prepareDesktopIntegration(ctx, request, tempPath, m.client)
+	if err != nil {
+		return nil, fmt.Errorf("prepare desktop integration: %w", err)
+	}
+
+	if existing && digest == existingHash {
+		desktopResult, err := installDesktopIntegration(request.ID, request.Name, destination, desktop)
+		if err != nil {
+			return nil, fmt.Errorf("refresh desktop integration: %w", err)
+		}
+
+		if stateExists {
+			if err := removeOldManagedIcon(oldState.IconPath, desktopResult.IconPath); err != nil {
+				return nil, err
+			}
+		}
+
+		newState.DesktopPath = desktopResult.DesktopPath
+		newState.IconPath = desktopResult.IconPath
 
 		if err := writeState(statePath, newState); err != nil {
 			return nil, fmt.Errorf("update installation state: %w", err)
 		}
 
 		return &Result{
-			Action:  "up-to-date",
-			ID:      request.ID,
-			Name:    request.Name,
-			Version: release.Version,
-			Path:    destination,
-			SHA256:  digest,
+			Action:      "up-to-date",
+			ID:          request.ID,
+			Name:        request.Name,
+			Version:     version,
+			Path:        destination,
+			SHA256:      digest,
+			DesktopPath: desktopResult.DesktopPath,
+			IconPath:    desktopResult.IconPath,
 		}, nil
 	}
 
-	// Rename is atomic when source and destination are on the same filesystem.
-	// The previous installation remains untouched until the new download
-	// has been completely received and validated.
+	var backupPath string
+
+	if existing {
+		backup, err := os.CreateTemp(installDir, "."+request.ID+"-backup-*")
+		if err != nil {
+			return nil, fmt.Errorf("create installation backup: %w", err)
+		}
+
+		backupPath = backup.Name()
+
+		if err := backup.Close(); err != nil {
+			_ = os.Remove(backupPath)
+			return nil, err
+		}
+
+		if err := os.Remove(backupPath); err != nil {
+			return nil, err
+		}
+
+		if err := os.Rename(destination, backupPath); err != nil {
+			return nil, fmt.Errorf("backup existing AppImage: %w", err)
+		}
+	}
+
+	restoreBackup := func() {
+		if backupPath == "" {
+			_ = os.Remove(destination)
+			return
+		}
+
+		_ = os.Remove(destination)
+		_ = os.Rename(backupPath, destination)
+	}
+
 	if err := os.Rename(tempPath, destination); err != nil {
+		if backupPath != "" {
+			_ = os.Rename(backupPath, destination)
+		}
+
 		return nil, fmt.Errorf("install AppImage: %w", err)
 	}
 
-	action := "installed"
+	desktopResult, err := installDesktopIntegration(request.ID, request.Name, destination, desktop)
+	if err != nil {
+		restoreBackup()
 
-	if existing {
-		action = "updated"
+		return nil, fmt.Errorf(
+			"desktop integration failed; previous AppImage was restored: %w",
+			err,
+		)
 	}
 
-	// Save state after successfully replacing the AppImage.
+	if stateExists {
+		if err := removeOldManagedIcon(oldState.IconPath, desktopResult.IconPath); err != nil {
+			return nil, fmt.Errorf("remove obsolete icon: %w", err)
+		}
+	}
+
+	newState.DesktopPath = desktopResult.DesktopPath
+	newState.IconPath = desktopResult.IconPath
+
 	if err := writeState(statePath, newState); err != nil {
 		return nil, fmt.Errorf("save installation state: %w", err)
 	}
 
+	if backupPath != "" {
+		_ = os.Remove(backupPath)
+	}
+
+	action := "installed"
+	if existing {
+		action = "updated"
+	}
+
 	return &Result{
-		Action:  action,
-		ID:      request.ID,
-		Name:    request.Name,
-		Version: release.Version,
-		Path:    destination,
-		SHA256:  digest,
+		Action:      action,
+		ID:          request.ID,
+		Name:        request.Name,
+		Version:     version,
+		Path:        destination,
+		SHA256:      digest,
+		DesktopPath: desktopResult.DesktopPath,
+		IconPath:    desktopResult.IconPath,
 	}, nil
 }
 
-// download retrieves and validates an AppImage.
-//
-// The temporary file is created in the installation directory so that
-// the final rename doesn't cross filesystems.
+func (m *Manager) verifySignatures(
+	ctx context.Context,
+	imagePath string,
+	signatureURL string,
+	publicKeyURL string,
+	fingerprint string,
+	required bool,
+) (bool, string, error) {
+	embedded, err := embeddedSignature(imagePath)
+	if err != nil {
+		return false, "", err
+	}
+
+	var detachedSignature []byte
+
+	if signatureURL != "" {
+		detachedSignature, err = fetchResource(
+			ctx,
+			m.client,
+			signatureURL,
+			maxEmbeddedSignatureSize,
+		)
+		if err != nil {
+			return false, "", fmt.Errorf("fetch detached signature: %w", err)
+		}
+	}
+
+	publicKey := []byte(nil)
+
+	if embedded != nil {
+		publicKey = embedded.PublicKey
+	}
+
+	if publicKeyURL != "" {
+		publicKey, err = fetchResource(ctx, m.client, publicKeyURL, maxEmbeddedKeySize)
+		if err != nil {
+			return false, "", fmt.Errorf("fetch publisher public key: %w", err)
+		}
+	}
+
+	hasEmbedded := embedded != nil && len(embedded.Signature) > 0
+	hasDetached := len(detachedSignature) > 0
+
+	if !hasEmbedded && !hasDetached {
+		if required {
+			return false, "", fmt.Errorf("signature required, but no signature was found")
+		}
+
+		return false, "", nil
+	}
+
+	if required && strings.TrimSpace(fingerprint) == "" {
+		return false, "", fmt.Errorf("signature enforcement requires a pinned GPG fingerprint")
+	}
+
+	if len(publicKey) == 0 {
+		if required {
+			return false, "", fmt.Errorf("signature enforcement requires a publisher public key")
+		}
+
+		fmt.Fprintln(
+			os.Stderr,
+			"pkgferry: warning: signature found but no publisher key is available; verification skipped",
+		)
+
+		return false, "", nil
+	}
+
+	var verifiedFingerprint string
+
+	if hasDetached {
+		value, err := verifyGPGFile(
+			ctx,
+			detachedSignature,
+			imagePath,
+			publicKey,
+			fingerprint,
+		)
+		if err != nil {
+			return false, "", fmt.Errorf("detached signature verification: %w", err)
+		}
+
+		verifiedFingerprint = value
+	}
+
+	if hasEmbedded {
+		value, err := verifyEmbeddedSignature(ctx, imagePath, embedded, fingerprint)
+		if err != nil {
+			if !errors.Is(err, errEmbeddedDigestOnly) {
+				return false, "", err
+			}
+
+			fmt.Fprintln(os.Stderr, "pkgferry: warning: embedded SHA-256 is not a cryptographic signature")
+		} else {
+			verifiedFingerprint = value
+		}
+	}
+
+	if verifiedFingerprint == "" {
+		if required {
+			return false, "", fmt.Errorf("no cryptographically valid publisher signature was verified")
+		}
+
+		return false, "", nil
+	}
+
+	if fingerprint == "" {
+		fmt.Fprintln(os.Stderr, "pkgferry: warning: signature is valid but publisher identity is not pinned")
+	}
+
+	return true, verifiedFingerprint, nil
+}
+
 func (m *Manager) download(
 	ctx context.Context,
 	assetURL string,
 	installDir string,
 	appID string,
 ) (string, string, error) {
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodGet,
-		assetURL,
-		nil,
-	)
+	if _, err := validateResourceURL(assetURL); err != nil {
+		return "", "", fmt.Errorf("invalid AppImage download URL: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, nil)
 	if err != nil {
 		return "", "", fmt.Errorf("create download request: %w", err)
 	}
 
 	req.Header.Set("User-Agent", "pkgferry/0.1.0")
+	req.Header.Set("Accept", "application/octet-stream,*/*")
 
 	resp, err := m.client.Do(req)
 	if err != nil {
@@ -346,62 +645,47 @@ func (m *Manager) download(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf(
-			"AppImage download returned HTTP %s",
-			resp.Status,
-		)
+		return "", "", fmt.Errorf("AppImage download returned HTTP %s", resp.Status)
 	}
 
 	if resp.ContentLength > m.maxBytes {
-		return "", "", fmt.Errorf(
-			"AppImage exceeds the maximum download size",
-		)
+		return "", "", fmt.Errorf("AppImage exceeds download size limit")
 	}
 
-	file, err := os.CreateTemp(
-		installDir,
-		"."+appID+"-*.tmp",
-	)
+	file, err := os.CreateTemp(installDir, "."+appID+"-*.tmp")
 	if err != nil {
 		return "", "", fmt.Errorf("create temporary download: %w", err)
 	}
 
 	tempPath := file.Name()
 
-	cleanup := func() {
+	hash := sha256.New()
+
+	written, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(resp.Body, m.maxBytes+1))
+	if err != nil {
 		_ = file.Close()
 		_ = os.Remove(tempPath)
-	}
-
-	hash := newSHA256()
-
-	writer := io.MultiWriter(file, hash)
-
-	written, err := io.Copy(
-		writer,
-		io.LimitReader(resp.Body, m.maxBytes+1),
-	)
-	if err != nil {
-		cleanup()
 		return "", "", fmt.Errorf("write AppImage download: %w", err)
 	}
 
 	if written > m.maxBytes {
-		cleanup()
-		return "", "", fmt.Errorf("AppImage exceeds the maximum download size")
+		_ = file.Close()
+		_ = os.Remove(tempPath)
+		return "", "", fmt.Errorf("AppImage exceeds download size limit")
 	}
 
 	if err := file.Sync(); err != nil {
-		cleanup()
-		return "", "", fmt.Errorf("sync downloaded AppImage: %w", err)
+		_ = file.Close()
+		_ = os.Remove(tempPath)
+		return "", "", err
 	}
 
 	if err := file.Close(); err != nil {
-		cleanup()
-		return "", "", fmt.Errorf("close downloaded AppImage: %w", err)
+		_ = os.Remove(tempPath)
+		return "", "", err
 	}
 
-	if err := validateELF(tempPath, runtime.GOARCH); err != nil {
+	if err := validateAppImage(tempPath, runtime.GOARCH); err != nil {
 		_ = os.Remove(tempPath)
 		return "", "", err
 	}
@@ -414,18 +698,35 @@ func (m *Manager) download(
 	return tempPath, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func validateELF(path string, expectedArch string) error {
-	file, err := elf.Open(path)
+func validateAppImage(path string, expectedArch string) error {
+	file, err := os.Open(path)
 	if err != nil {
-		return fmt.Errorf(
-			"downloaded asset is not a valid ELF executable: %w",
-			err,
-		)
+		return err
 	}
 	defer file.Close()
 
-	if file.Type != elf.ET_EXEC && file.Type != elf.ET_DYN {
-		return fmt.Errorf("downloaded ELF has an unsupported file type")
+	var magic [11]byte
+
+	if _, err := io.ReadFull(file, magic[:]); err != nil {
+		return fmt.Errorf("downloaded file is incomplete")
+	}
+
+	if string(magic[:4]) != "\x7fELF" {
+		return fmt.Errorf("downloaded asset is not an ELF executable")
+	}
+
+	if string(magic[8:11]) != "AI\x01" && string(magic[8:11]) != "AI\x02" {
+		return fmt.Errorf("downloaded ELF is not a recognized AppImage")
+	}
+
+	elfFile, err := elf.Open(path)
+	if err != nil {
+		return fmt.Errorf("invalid AppImage ELF: %w", err)
+	}
+	defer elfFile.Close()
+
+	if elfFile.Type != elf.ET_EXEC && elfFile.Type != elf.ET_DYN {
+		return fmt.Errorf("unsupported AppImage ELF file type")
 	}
 
 	expectedMachines := map[string]elf.Machine{
@@ -438,25 +739,14 @@ func validateELF(path string, expectedArch string) error {
 
 	expected, ok := expectedMachines[expectedArch]
 	if !ok {
-		return fmt.Errorf(
-			"unsupported AppImage architecture %q",
-			expectedArch,
-		)
+		return fmt.Errorf("unsupported host architecture %q", expectedArch)
 	}
 
-	if file.Machine != expected {
-		return fmt.Errorf(
-			"AppImage architecture mismatch: got %s, expected %s",
-			file.Machine,
-			expected,
-		)
+	if elfFile.Machine != expected {
+		return fmt.Errorf("AppImage architecture mismatch: got %s, expected %s", elfFile.Machine, expected)
 	}
 
 	return nil
-}
-
-func newSHA256() hash.Hash {
-	return sha256.New()
 }
 
 func fileSHA256(path string) (string, error) {
@@ -488,17 +778,12 @@ func readState(path string) (*installState, bool, error) {
 	var state installState
 
 	if err := json.Unmarshal(data, &state); err != nil {
-		return nil, false, fmt.Errorf(
-			"parse installation state %q: %w",
-			path,
-			err,
-		)
+		return nil, false, fmt.Errorf("parse installation state %q: %w", path, err)
 	}
 
 	return &state, true, nil
 }
 
-// writeState atomically replaces the state file.
 func writeState(path string, state installState) error {
 	dir := filepath.Dir(path)
 
@@ -517,7 +802,6 @@ func writeState(path string, state installState) error {
 	}
 
 	tempPath := file.Name()
-
 	defer os.Remove(tempPath)
 
 	if err := file.Chmod(0o600); err != nil {

@@ -27,9 +27,8 @@ LDFLAGS+=" -X ${MODULE}/src/cmd.BuildDate=${BUILD_DATE}"
 
 NFPM_VERSION="v2.49.0"
 
-# ------------------------------------------------------------
+
 # Helpers
-# ------------------------------------------------------------
 
 usage() {
     cat <<EOF
@@ -77,10 +76,8 @@ require_command() {
     fi
 }
 
-# ------------------------------------------------------------
-# Checksums
-# ------------------------------------------------------------
 
+# Checksums
 regen_checksums() {
     local outdir="${1:-dist}"
     local files=()
@@ -110,10 +107,8 @@ regen_checksums() {
     )
 }
 
-# ------------------------------------------------------------
-# Package assets
-# ------------------------------------------------------------
 
+# Package assets
 prepare_package_assets() {
     local asset_dir="$ROOT/build/package-assets"
     local temp_dir
@@ -145,12 +140,7 @@ prepare_package_assets() {
         GOOS=linux \
         GOARCH="$host_arch" \
         CGO_ENABLED=0 \
-        go build \
-            -trimpath \
-            -buildvcs=false \
-            -ldflags "$LDFLAGS" \
-            -o "$helper" \
-            ./src; then
+        go build -trimpath -buildvcs=false -ldflags "$LDFLAGS" -o "$helper" ./src; then
 
         cleanup
         return 1
@@ -167,18 +157,15 @@ prepare_package_assets() {
 
         echo "Generating Bash completion..."
 
-        "$helper" completion bash \
-            > "$asset_dir/completions/pkgferry.bash"
+        "$helper" completion bash > "$asset_dir/completions/pkgferry.bash"
 
         echo "Generating Zsh completion..."
 
-        "$helper" completion zsh \
-            > "$asset_dir/completions/_pkgferry"
+        "$helper" completion zsh > "$asset_dir/completions/_pkgferry"
 
         echo "Generating Fish completion..."
 
-        "$helper" completion fish \
-            > "$asset_dir/completions/pkgferry.fish"
+        "$helper" completion fish > "$asset_dir/completions/pkgferry.fish"
     ); then
         cleanup
         return 1
@@ -189,10 +176,8 @@ prepare_package_assets() {
     echo "Package assets prepared successfully."
 }
 
-# ------------------------------------------------------------
-# Native build
-# ------------------------------------------------------------
 
+# Native build
 run_go() {
     local target_arch="${GOARCH:-$(go env GOHOSTARCH)}"
 
@@ -208,20 +193,14 @@ run_go() {
 
     echo "Building pkgferry ${VERSION} for Linux/${target_arch}..."
 
-    env "${envs[@]}" go build \
-        -trimpath \
-        -buildvcs=false \
-        -ldflags "$LDFLAGS" \
-        -o pkgferry \
-        ./src
+    env "${envs[@]}" go build -trimpath -buildvcs=false -ldflags "$LDFLAGS" -o pkgferry ./src
 
     echo
     echo "Build complete: ./pkgferry"
 }
 
-# ------------------------------------------------------------
+
 # Unit tests
-# ------------------------------------------------------------
 
 run_test() {
     echo "Running Go unit tests..."
@@ -238,18 +217,14 @@ run_vet() {
     go vet ./...
 }
 
-# ------------------------------------------------------------
-# Cross-compilation
-# ------------------------------------------------------------
 
+# Cross-compilation
 run_cross() {
     ./scripts/build-static-binaries.sh "${1:-dist}"
 }
 
-# ------------------------------------------------------------
-# Arch Linux packaging
-# ------------------------------------------------------------
 
+# Arch Linux packaging
 run_arch() {
     require_command makepkg
     require_command go
@@ -272,12 +247,7 @@ run_arch() {
     echo
     echo "Building Arch Linux package from working tree..."
 
-    makepkg \
-        --dir "$ROOT/packaging/arch" \
-        --syncdeps \
-        --cleanbuild \
-        --clean \
-        "$@"
+    makepkg --dir "$ROOT/packaging/arch" --syncdeps --cleanbuild --clean "$@"
 
     regen_checksums "$ROOT/dist"
 
@@ -285,10 +255,8 @@ run_arch() {
     echo "Arch package build complete."
 }
 
-# ------------------------------------------------------------
-# Debian/RPM packaging
-# ------------------------------------------------------------
 
+# Debian/RPM packaging
 run_nfpm() {
     local package_type="$1"
     shift
@@ -330,10 +298,8 @@ run_nfpm() {
         exit 1
     fi
 
-    # Build the actual target executable.
     GOARCH="$target_arch" run_go
 
-    # Generate man pages and shell completions using the host architecture.
     prepare_package_assets
 
     mkdir -p dist
@@ -341,7 +307,6 @@ run_nfpm() {
     echo
     echo "Building .$package_type package for $target_arch (v$VERSION)..."
 
-    # nfpm itself must run on the build host, not the target architecture.
     env \
         ARCH="$target_arch" \
         VERSION="$VERSION" \
@@ -362,10 +327,8 @@ run_nfpm() {
     echo ".$package_type package build complete."
 }
 
-# ------------------------------------------------------------
-# Manual pages
-# ------------------------------------------------------------
 
+# Manual pages
 run_man() {
     if [[ ! -x ./pkgferry ]]; then
         run_go
@@ -374,10 +337,8 @@ run_man() {
     ./pkgferry man ./man
 }
 
-# ------------------------------------------------------------
-# Command dispatch
-# ------------------------------------------------------------
 
+# Command dispatch
 if [[ $# -lt 1 ]]; then
     usage
     exit 1

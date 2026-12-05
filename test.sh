@@ -30,39 +30,40 @@ cleanup() {
 
 trap cleanup EXIT
 
-# Isolated XDG environment.
 export HOME="$TEST_ROOT/home"
 export XDG_CONFIG_HOME="$TEST_ROOT/xdg/config"
 export XDG_STATE_HOME="$TEST_ROOT/xdg/state"
 export XDG_DATA_HOME="$TEST_ROOT/xdg/data"
 
-mkdir -p \
-    "$HOME" \
-    "$XDG_CONFIG_HOME" \
-    "$XDG_STATE_HOME" \
-    "$XDG_DATA_HOME"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_DATA_HOME"
 
 export GIT_CONFIG_NOSYSTEM=1
+
 
 echo
 echo "Running unit tests..."
 go test ./...
 
+
 echo
 echo "Running static analysis..."
 go vet ./...
+
 
 echo
 echo "Building pkgferry..."
 ./build.sh go
 
+
 echo
 echo "Testing CLI help..."
 ./pkgferry --help >/dev/null
 
+
 echo
 echo "Testing version command..."
 ./pkgferry version >/dev/null
+
 
 echo
 echo "Testing AppImage template generation..."
@@ -85,6 +86,7 @@ if [[ ! -x "$GENERATED" ]]; then
     echo "Error: generated script isn't executable." >&2
     exit 1
 fi
+
 
 echo
 echo "All tests completed successfully."

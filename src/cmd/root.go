@@ -6,8 +6,9 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/SmileLulz/pkgferry/src/config"
 	"github.com/spf13/cobra"
+
+	"github.com/SmileLulz/pkgferry/src/config"
 )
 
 func NewRootCommand() *cobra.Command {
@@ -45,16 +46,10 @@ Examples:
 			}
 
 			if len(args) != 2 || args[0] != "appimage" {
-				return fmt.Errorf(
-					"usage: pkgferry --gen appimage <output-script>",
-				)
+				return fmt.Errorf("usage: pkgferry --gen appimage <output-script>")
 			}
 
-			return generateAppImageScript(
-				cmd.OutOrStdout(),
-				args[1],
-				force,
-			)
+			return generateAppImageScript(cmd.OutOrStdout(), args[1], force)
 		},
 
 		SilenceErrors:     true,
@@ -62,20 +57,9 @@ Examples:
 		DisableAutoGenTag: true,
 	}
 
-	root.Flags().BoolVarP(
-		&generate,
-		"gen",
-		"g",
-		false,
-		"Generate an installer script",
-	)
+	root.Flags().BoolVarP(&generate, "gen", "g", false, "Generate an installer script")
 
-	root.Flags().BoolVar(
-		&force,
-		"force",
-		false,
-		"Overwrite an existing generated script",
-	)
+	root.Flags().BoolVar(&force, "force", false, "Overwrite an existing generated script")
 
 	root.SetVersionTemplate("pkgferry {{.Version}}\n")
 
@@ -98,10 +82,7 @@ func Execute() error {
 		return fmt.Errorf("initialize pkgferry: %w", err)
 	}
 
-	ctx, cancel := signal.NotifyContext(
-		context.Background(),
-		os.Interrupt,
-	)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 
 	root := NewRootCommand()

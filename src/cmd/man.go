@@ -42,11 +42,7 @@ func newManCommand(root *cobra.Command) *cobra.Command {
 				return fmt.Errorf("generate manual pages: %w", err)
 			}
 
-			_, err = fmt.Fprintf(
-				cmd.OutOrStdout(),
-				"Generated manual pages in %s\n",
-				outputDir,
-			)
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Generated manual pages in %s\n", outputDir)
 
 			return err
 		},

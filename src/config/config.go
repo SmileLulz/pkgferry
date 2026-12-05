@@ -1,16 +1,15 @@
-// Package config loads, validates, and creates pkgferry's TOML configuration.
 package config
 
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
 	"github.com/SmileLulz/pkgferry/src/appdirs"
 )
 
@@ -19,12 +18,29 @@ const (
 	configFileName = "config.toml"
 )
 
-// Config contains global user-configurable settings.
 type Config struct {
-	AppImageInstallDir string `toml:"appimage_install_dir"`
+	AppImage AppImageConfig `toml:"appimage"`
 }
 
-// Path returns the configuration file location.
+type AppImageConfig struct {
+	InstallDir          string `toml:"install_dir"`
+	InstallDirSubfolder bool   `toml:"install_dir_subfolder"`
+}
+
+type diskConfig struct {
+	AppImage                 AppImageConfig `toml:"appimage"`
+	LegacyAppImageInstallDir string         `toml:"appimage_install_dir"`
+}
+
+func Default() *Config {
+	return &Config{
+		AppImage: AppImageConfig{
+			InstallDir:          "~/Applications",
+			InstallDirSubfolder: true,
+		},
+	}
+}
+
 func Path() (string, error) {
 	dir, err := appdirs.ConfigDir(appName)
 	if err != nil {
@@ -34,16 +50,25 @@ func Path() (string, error) {
 	return filepath.Join(dir, configFileName), nil
 }
 
-// Default returns the default configuration.
-func Default() *Config {
-	return &Config{
-		AppImageInstallDir: "~/Applications",
+func resolve(cfg *Config) error {
+	if strings.TrimSpace(cfg.AppImage.InstallDir) == "" {
+		return fmt.Errorf("appimage.install_dir must not be empty")
 	}
+
+	dir, err := appdirs.ExpandHome(cfg.AppImage.InstallDir)
+	if err != nil {
+		return fmt.Errorf("invalid appimage.install_dir: %w", err)
+	}
+
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("appimage.install_dir must resolve to an absolute path")
+	}
+
+	cfg.AppImage.InstallDir = filepath.Clean(dir)
+
+	return nil
 }
 
-// Load reads and validates the configuration.
-//
-// A missing configuration file returns defaults without creating anything.
 func Load() (*Config, string, error) {
 	path, err := Path()
 	if err != nil {
@@ -65,13 +90,21 @@ func Load() (*Config, string, error) {
 		return nil, path, fmt.Errorf("read %s: %w", path, err)
 	}
 
-	metadata, err := toml.Decode(string(data), cfg)
+	disk := diskConfig{AppImage: cfg.AppImage}
+
+	metadata, err := toml.Decode(string(data), &disk)
 	if err != nil {
 		return nil, path, fmt.Errorf("parse %s: %w", path, err)
 	}
 
-	unknown := metadata.Undecoded()
+	if !metadata.IsDefined("appimage", "install_dir") &&
+		metadata.IsDefined("appimage_install_dir") {
+		disk.AppImage.InstallDir = disk.LegacyAppImageInstallDir
+	}
 
+	cfg.AppImage = disk.AppImage
+
+	unknown := metadata.Undecoded()
 	if len(unknown) > 0 {
 		keys := make([]string, 0, len(unknown))
 
@@ -95,29 +128,6 @@ func Load() (*Config, string, error) {
 	return cfg, path, nil
 }
 
-// resolve expands and normalizes configured paths.
-func resolve(cfg *Config) error {
-	if strings.TrimSpace(cfg.AppImageInstallDir) == "" {
-		return fmt.Errorf("appimage_install_dir must not be empty")
-	}
-
-	dir, err := appdirs.ExpandHome(cfg.AppImageInstallDir)
-	if err != nil {
-		return fmt.Errorf("invalid appimage_install_dir: %w", err)
-	}
-
-	if !filepath.IsAbs(dir) {
-		return fmt.Errorf("appimage_install_dir must resolve to an absolute path")
-	}
-
-	cfg.AppImageInstallDir = filepath.Clean(dir)
-
-	return nil
-}
-
-// Ensure creates the default configuration if it doesn't exist.
-//
-// Existing configurations are never overwritten.
 func Ensure() (string, error) {
 	path, err := Path()
 	if err != nil {
@@ -133,10 +143,36 @@ func Ensure() (string, error) {
 			return path, fmt.Errorf("create configuration directory: %w", err)
 		}
 
-		if err := writeDefault(path, Default()); err != nil {
-			if !errors.Is(err, os.ErrExist) {
-				return path, fmt.Errorf("create configuration: %w", err)
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			if errors.Is(err, os.ErrExist) {
+				_, _, loadErr := Load()
+				return path, loadErr
 			}
+
+			return path, fmt.Errorf("create configuration: %w", err)
+		}
+
+		if _, err := fmt.Fprintln(file, "# pkgferry configuration"); err != nil {
+			_ = file.Close()
+			_ = os.Remove(path)
+			return path, err
+		}
+
+		if err := toml.NewEncoder(file).Encode(Default()); err != nil {
+			_ = file.Close()
+			_ = os.Remove(path)
+			return path, fmt.Errorf("write configuration: %w", err)
+		}
+
+		if err := file.Sync(); err != nil {
+			_ = file.Close()
+			_ = os.Remove(path)
+			return path, err
+		}
+
+		if err := file.Close(); err != nil {
+			return path, err
 		}
 	}
 
@@ -145,50 +181,4 @@ func Ensure() (string, error) {
 	}
 
 	return path, nil
-}
-
-func writeDefault(path string, cfg *Config) error {
-	file, err := os.OpenFile(
-		path,
-		os.O_WRONLY|os.O_CREATE|os.O_EXCL,
-		0o600,
-	)
-	if err != nil {
-		return err
-	}
-
-	created := true
-
-	defer func() {
-		if created {
-			_ = file.Close()
-			_ = os.Remove(path)
-		}
-	}()
-
-	_, err = io.WriteString(
-		file,
-		"# pkgferry configuration\n\n"+
-			"# Default directory for installed AppImages.\n"+
-			"# Supports ~ expansion.\n",
-	)
-	if err != nil {
-		return fmt.Errorf("write configuration header: %w", err)
-	}
-
-	if err := toml.NewEncoder(file).Encode(cfg); err != nil {
-		return fmt.Errorf("encode default configuration: %w", err)
-	}
-
-	if err := file.Sync(); err != nil {
-		return fmt.Errorf("sync configuration: %w", err)
-	}
-
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("close configuration: %w", err)
-	}
-
-	created = false
-
-	return nil
 }

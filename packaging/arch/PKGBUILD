@@ -1,6 +1,5 @@
 # Maintainer: SmileLulz <129508491+SmileLulz@users.noreply.github.com>
 
-# Resolve project root from packaging/arch/PKGBUILD.
 _pkgbuild_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 _project_root="$(realpath "$_pkgbuild_dir/../..")"
 _upstream_version="$(tr -d '[:space:]' < "$_project_root/VERSION" 2>/dev/null || true)"
@@ -20,16 +19,14 @@ arch=(
     'riscv64'
 )
 
+makedepends=('go' 'git')
 depends=()
-makedepends=(
-    'go'
-    'git'
-)
-
 optdepends=(
     'bash-completion: Bash completion'
     'zsh: Zsh completion'
     'fish: Fish completion'
+    'squashfs-tools: AppImage metadata and icon extraction'
+    'gnupg: OpenPGP signature verification'
 )
 
 source=()
@@ -68,7 +65,6 @@ prepare() {
     rm -rf -- "$build_root"
     mkdir -p "$build_root"
 
-    # Copy only files required to build and package pkgferry.
     for item in VERSION go.mod go.sum src README.md LICENSE; do
         cp -a "$_project_root/$item" "$build_root/"
     done
@@ -151,21 +147,14 @@ build() {
         export XDG_STATE_HOME="$package_home/state"
         export XDG_DATA_HOME="$package_home/data"
 
-        # Generate manual pages.
         mkdir -p man
         ./pkgferry man man >/dev/null
 
-        # Generate shell completions.
         mkdir -p completions
 
-        ./pkgferry completion bash \
-            > completions/pkgferry.bash
-
-        ./pkgferry completion zsh \
-            > completions/_pkgferry
-
-        ./pkgferry completion fish \
-            > completions/pkgferry.fish
+        ./pkgferry completion bash > completions/pkgferry.bash
+        ./pkgferry completion zsh > completions/_pkgferry
+        ./pkgferry completion fish > completions/pkgferry.fish
     ); then
         rm -rf -- "$package_home"
         return 1
@@ -185,40 +174,25 @@ check() {
 package() {
     cd "$srcdir/$pkgname"
 
-    # Main executable.
-    install -Dm755 \
-        pkgferry \
-        "$pkgdir/usr/bin/pkgferry"
+    install -Dm755 pkgferry "$pkgdir/usr/bin/pkgferry"
 
-    # Manual pages.
     if compgen -G "man/*.1" >/dev/null; then
-        install -Dm644 \
-            -t "$pkgdir/usr/share/man/man1" \
-            man/*.1
+        install -Dm644 -t "$pkgdir/usr/share/man/man1" man/*.1
     fi
 
-    # Bash completion.
     install -Dm644 \
         completions/pkgferry.bash \
         "$pkgdir/usr/share/bash-completion/completions/pkgferry"
 
-    # Zsh completion.
     install -Dm644 \
         completions/_pkgferry \
         "$pkgdir/usr/share/zsh/site-functions/_pkgferry"
 
-    # Fish completion.
     install -Dm644 \
         completions/pkgferry.fish \
         "$pkgdir/usr/share/fish/vendor_completions.d/pkgferry.fish"
 
-    # License.
-    install -Dm644 \
-        LICENSE \
-        "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 
-    # Documentation.
-    install -Dm644 \
-        README.md \
-        "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

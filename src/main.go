@@ -11,9 +11,7 @@ import (
 
 func main() {
 	if err := cmd.Execute(); err != nil {
-		var exitErr *exec.ExitError
-
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			if code := exitErr.ExitCode(); code >= 0 {
 				os.Exit(code)
 			}
