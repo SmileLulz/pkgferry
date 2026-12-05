@@ -17,22 +17,18 @@ func NewRootCommand() *cobra.Command {
 
 	root := &cobra.Command{
 		Use:   "pkgferry",
-		Short: "A lightweight application installer backend",
-		Long: `pkgferry installs and updates applications from public release pages.
+		Short: "A lightweight git releases installer for Linux",
+		Long: `pkgferry installs and updates applications using independent
+installation backends.
 
-It currently supports AppImage installation.
-
-Release discovery uses HTML rather than hosting-provider APIs.
+It supports AppImage and standalone Linux binary installation.
+Release information is discovered directly from public HTML pages.
 
 Examples:
-  pkgferry --gen appimage ./scripts/gitfourchette.sh
-  pkgferry generate appimage ./scripts/ente-auth.sh
-
-  pkgferry install appimage \
-    --id gitfourchette \
-    --name GitFourchette \
-    --release-url https://github.com/GitFourchette/GitFourchette/releases/latest
-
+  pkgferry generate appimage ./scripts/example.sh
+  pkgferry generate binary ./scripts/example.sh
+  pkgferry install appimage --help
+  pkgferry install binary --help
   pkgferry version
   pkgferry completion bash
 `,
@@ -45,11 +41,11 @@ Examples:
 				return cmd.Help()
 			}
 
-			if len(args) != 2 || args[0] != "appimage" {
-				return fmt.Errorf("usage: pkgferry --gen appimage <output-script>")
+			if len(args) != 2 {
+				return fmt.Errorf("usage: pkgferry --gen <backend> <output-script>")
 			}
 
-			return generateAppImageScript(cmd.OutOrStdout(), args[1], force)
+			return generateInstallerScript(cmd.OutOrStdout(), args[0], args[1], force)
 		},
 
 		SilenceErrors:     true,
@@ -76,7 +72,6 @@ Examples:
 	return root
 }
 
-// Execute initializes the application and executes the root command.
 func Execute() error {
 	if _, err := config.Ensure(); err != nil {
 		return fmt.Errorf("initialize pkgferry: %w", err)

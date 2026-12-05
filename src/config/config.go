@@ -20,6 +20,7 @@ const (
 
 type Config struct {
 	AppImage AppImageConfig `toml:"appimage"`
+	Binary   BinaryConfig   `toml:"binary"`
 }
 
 type AppImageConfig struct {
@@ -27,8 +28,14 @@ type AppImageConfig struct {
 	InstallDirSubfolder bool   `toml:"install_dir_subfolder"`
 }
 
+type BinaryConfig struct {
+	InstallDir          string `toml:"install_dir"`
+	InstallDirSubfolder bool   `toml:"install_dir_subfolder"`
+}
+
 type diskConfig struct {
 	AppImage                 AppImageConfig `toml:"appimage"`
+	Binary                   BinaryConfig   `toml:"binary"`
 	LegacyAppImageInstallDir string         `toml:"appimage_install_dir"`
 }
 
@@ -37,6 +44,10 @@ func Default() *Config {
 		AppImage: AppImageConfig{
 			InstallDir:          "~/Applications",
 			InstallDirSubfolder: true,
+		},
+		Binary: BinaryConfig{
+			InstallDir:          "~/.local/bin",
+			InstallDirSubfolder: false,
 		},
 	}
 }
@@ -51,20 +62,31 @@ func Path() (string, error) {
 }
 
 func resolve(cfg *Config) error {
-	if strings.TrimSpace(cfg.AppImage.InstallDir) == "" {
-		return fmt.Errorf("appimage.install_dir must not be empty")
+	resolveDir := func(section string, value *string) error {
+		if strings.TrimSpace(*value) == "" {
+			return fmt.Errorf("%s.install_dir must not be empty", section)
+		}
+
+		dir, err := appdirs.ExpandHome(*value)
+		if err != nil {
+			return fmt.Errorf("invalid %s.install_dir: %w", section, err)
+		}
+
+		if !filepath.IsAbs(dir) {
+			return fmt.Errorf("%s.install_dir must resolve to an absolute path", section)
+		}
+
+		*value = filepath.Clean(dir)
+		return nil
 	}
 
-	dir, err := appdirs.ExpandHome(cfg.AppImage.InstallDir)
-	if err != nil {
-		return fmt.Errorf("invalid appimage.install_dir: %w", err)
+	if err := resolveDir("appimage", &cfg.AppImage.InstallDir); err != nil {
+		return err
 	}
 
-	if !filepath.IsAbs(dir) {
-		return fmt.Errorf("appimage.install_dir must resolve to an absolute path")
+	if err := resolveDir("binary", &cfg.Binary.InstallDir); err != nil {
+		return err
 	}
-
-	cfg.AppImage.InstallDir = filepath.Clean(dir)
 
 	return nil
 }
@@ -90,7 +112,7 @@ func Load() (*Config, string, error) {
 		return nil, path, fmt.Errorf("read %s: %w", path, err)
 	}
 
-	disk := diskConfig{AppImage: cfg.AppImage}
+	disk := diskConfig{AppImage: cfg.AppImage, Binary: cfg.Binary}
 
 	metadata, err := toml.Decode(string(data), &disk)
 	if err != nil {
@@ -103,6 +125,7 @@ func Load() (*Config, string, error) {
 	}
 
 	cfg.AppImage = disk.AppImage
+	cfg.Binary = disk.Binary
 
 	unknown := metadata.Undecoded()
 	if len(unknown) > 0 {

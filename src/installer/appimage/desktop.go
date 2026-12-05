@@ -73,8 +73,6 @@ func runLimitedCommand(ctx context.Context, limit int, name string, args ...stri
 	return stdout.Bytes(), nil
 }
 
-// appImageFilesystemOffset determines the end of the ELF image.
-// It supports normal ELF32 and ELF64 Type 2 AppImages.
 func appImageFilesystemOffset(imagePath string) (uint64, error) {
 	file, err := os.Open(imagePath)
 	if err != nil {

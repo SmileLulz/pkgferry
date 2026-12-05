@@ -57,6 +57,16 @@ func TestLoadDefaults(t *testing.T) {
 	if !cfg.AppImage.InstallDirSubfolder {
 		t.Error("InstallDirSubfolder should default to true")
 	}
+
+	wantBinaryDir := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+
+	if cfg.Binary.InstallDir != wantBinaryDir {
+		t.Errorf("Binary.InstallDir = %q, want %q", cfg.Binary.InstallDir, wantBinaryDir)
+	}
+
+	if cfg.Binary.InstallDirSubfolder {
+		t.Error("Binary.InstallDirSubfolder should default to false")
+	}
 }
 
 func TestEnsureCreatesConfiguration(t *testing.T) {

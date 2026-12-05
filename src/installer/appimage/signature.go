@@ -11,10 +11,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/SmileLulz/pkgferry/src/installer/integrity"
 )
 
 const (
@@ -38,8 +39,6 @@ type fileRange struct {
 	End   uint64
 }
 
-// embeddedSignature reads signature sections from a Type 2 AppImage.
-// It never executes the downloaded application.
 func embeddedSignature(imagePath string) (*embeddedSignatureData, error) {
 	f, err := elf.Open(imagePath)
 	if err != nil {
@@ -184,11 +183,6 @@ func sha256WithZeroedSections(imagePath string, ranges []fileRange) (string, err
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// appImageDigestVariants supports the signature-section conventions used
-// by different generations of AppImage tooling.
-//
-// The standard signature section is zeroed. When .sig_key is present,
-// we also try the variant where the key section is zeroed.
 func appImageDigestVariants(imagePath string) ([]string, error) {
 	f, err := elf.Open(imagePath)
 	if err != nil {
@@ -271,116 +265,7 @@ func verifyGPGFile(
 	publicKey []byte,
 	expectedFingerprint string,
 ) (string, error) {
-	if len(publicKey) == 0 {
-		return "", fmt.Errorf("no publisher public key is available")
-	}
-
-	expectedFingerprint, err := normalizeFingerprint(expectedFingerprint)
-	if err != nil {
-		return "", err
-	}
-
-	gpg, err := gpgExecutable()
-	if err != nil {
-		return "", err
-	}
-
-	home, err := os.MkdirTemp("", "pkgferry-gnupg-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(home)
-
-	if err := os.Chmod(home, 0o700); err != nil {
-		return "", err
-	}
-
-	keyPath := filepath.Join(home, "publisher-key.asc")
-	signaturePath := filepath.Join(home, "signature.asc")
-	keyring := filepath.Join(home, "keyring")
-
-	if err := os.Mkdir(keyring, 0o700); err != nil {
-		return "", err
-	}
-
-	if err := os.WriteFile(keyPath, publicKey, 0o600); err != nil {
-		return "", err
-	}
-
-	if err := os.WriteFile(signaturePath, signature, 0o600); err != nil {
-		return "", err
-	}
-
-	baseArgs := []string{
-		"--batch",
-		"--no-tty",
-		"--homedir",
-		keyring,
-	}
-
-	importArgs := append(
-		append([]string{}, baseArgs...),
-		"--import",
-		keyPath,
-	)
-
-	importCommand := exec.CommandContext(ctx, gpg, importArgs...)
-	importOutput, err := importCommand.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("import publisher key: %w: %s", err, strings.TrimSpace(string(importOutput)))
-	}
-
-	verifyArgs := append(
-		append([]string{}, baseArgs...),
-		"--status-fd=1",
-		"--verify",
-		signaturePath,
-		signedPath,
-	)
-
-	verifyCommand := exec.CommandContext(ctx, gpg, verifyArgs...)
-
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-
-	verifyCommand.Stdout = &stdout
-	verifyCommand.Stderr = &stderr
-
-	if err := verifyCommand.Run(); err != nil {
-		return "", fmt.Errorf("GPG verification failed: %w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-
-	var signer string
-
-	for _, line := range strings.Split(stdout.String(), "\n") {
-		fields := strings.Fields(line)
-
-		if len(fields) < 3 || fields[0] != "[GNUPG:]" || fields[1] != "VALIDSIG" {
-			continue
-		}
-
-		signer = strings.ToUpper(fields[2])
-
-		if len(fields) >= 12 {
-			signer = strings.ToUpper(fields[11])
-		}
-
-		break
-	}
-
-	if signer == "" {
-		return "", fmt.Errorf("GPG did not report a validated fingerprint")
-	}
-
-	if expectedFingerprint != "" && signer != expectedFingerprint {
-		return "", fmt.Errorf(
-			"publisher fingerprint mismatch: expected %s, got %s",
-			expectedFingerprint,
-			signer,
-		)
-	}
-
-	return signer, nil
+	return integrity.VerifyGPGFile(ctx, signature, signedPath, publicKey, expectedFingerprint)
 }
 
 func writeDigestFile(digest string) (string, func(), error) {

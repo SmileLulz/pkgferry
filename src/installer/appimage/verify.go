@@ -11,6 +11,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/SmileLulz/pkgferry/src/installer/integrity"
 )
 
 const maxChecksumFileSize int64 = 2 << 20
@@ -21,8 +23,6 @@ var (
 	plainSHA256   = regexp.MustCompile(`(?i)^[a-f0-9]{64}$`)
 )
 
-// validateResourceURL allows HTTPS for remote resources.
-// HTTP is permitted only for loopback addresses, primarily for local testing.
 func validateResourceURL(raw string) (*url.URL, error) {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -183,32 +183,7 @@ func verifyPublisherChecksum(
 	assetName string,
 	actualHash string,
 ) error {
-	if checksumURL == "" {
-		return nil
-	}
-
-	data, err := fetchResource(ctx, client, checksumURL, maxChecksumFileSize)
-	if err != nil {
-		return fmt.Errorf("fetch publisher checksum: %w", err)
-	}
-
-	expected, err := parseSHA256(data, assetName)
-	if err != nil {
-		return fmt.Errorf("parse publisher checksum: %w", err)
-	}
-
-	actual := strings.ToLower(strings.TrimSpace(actualHash))
-
-	if actual != expected {
-		return fmt.Errorf(
-			"SHA-256 verification failed for %s: expected %s, got %s",
-			assetName,
-			expected,
-			actual,
-		)
-	}
-
-	return nil
+	return integrity.VerifySHA256(ctx, client, checksumURL, assetName, actualHash)
 }
 
 func fetchExternalIcon(
