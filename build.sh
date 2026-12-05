@@ -247,7 +247,7 @@ run_arch() {
     echo
     echo "Building Arch Linux package from working tree..."
 
-    makepkg --dir "$ROOT/packaging/arch" --syncdeps --cleanbuild --clean "$@"
+    makepkg --dir "$ROOT/packaging/arch" PKGEXT='.pkg.tar.zst' --syncdeps --cleanbuild --clean "$@"
 
     regen_checksums "$ROOT/dist"
 
