@@ -53,23 +53,22 @@ func TestInstallAndSkipUnchangedRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	assetName := "test-" + runtime.GOARCH + ".AppImage"
+
 	var downloads atomic.Int64
 
 	server := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/releases/latest":
-				fmt.Fprint(w, `
-					<html>
-						<h1>v1.0.0</h1>
+				fmt.Fprintf(w, `
+			        <html>
+			            <h1>v1.0.0</h1>
+			            <a href="/download/%s">%s</a>
+			        </html>
+			    `, assetName, assetName)
 
-						<a href="/download/test-x86_64.AppImage">
-							test-x86_64.AppImage
-						</a>
-					</html>
-				`)
-
-			case "/download/test-x86_64.AppImage":
+			case "/download/" + assetName:
 				downloads.Add(1)
 				_, _ = w.Write(imageData)
 
