@@ -29,6 +29,7 @@ var appIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 type Request struct {
 	ID                  string
 	Name                string
+	Description         string
 	BinaryName          string
 	ReleaseURL          string
 	ReleaseTagRegex     string
@@ -41,6 +42,8 @@ type Request struct {
 	GPGFingerprint      string
 	RequireSignature    bool
 	RequireStatic       bool
+	DesktopIntegration  bool
+	IconURL             string
 }
 
 type Result struct {
@@ -52,6 +55,8 @@ type Result struct {
 	SHA256              string
 	SignatureVerified   bool
 	VerifiedFingerprint string
+	DesktopPath         string
+	IconPath            string
 }
 
 type ManagerOptions struct {
@@ -82,6 +87,9 @@ type installState struct {
 	SignatureVerified   bool      `json:"signature_verified"`
 	VerifiedFingerprint string    `json:"verified_fingerprint,omitempty"`
 	UpdatedAt           time.Time `json:"updated_at"`
+	IconURL             string    `json:"icon_url,omitempty"`
+	DesktopPath         string    `json:"desktop_path,omitempty"`
+	IconPath            string    `json:"icon_path,omitempty"`
 }
 
 func NewManager(options ManagerOptions) (*Manager, error) {
@@ -313,6 +321,13 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		oldState.VerifiedFingerprint = fingerprint
 		oldState.UpdatedAt = time.Now().UTC()
 
+		desktopResult, err := m.syncDesktopIntegration(ctx, request, destination, oldState)
+		if err != nil {
+			return nil, err
+		}
+
+		setDesktopState(oldState, request, desktopResult)
+
 		if err := writeState(statePath, *oldState); err != nil {
 			return nil, fmt.Errorf("update installation state: %w", err)
 		}
@@ -326,16 +341,12 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 			SHA256:              existingHash,
 			SignatureVerified:   verified,
 			VerifiedFingerprint: fingerprint,
+			DesktopPath:         desktopResult.DesktopPath,
+			IconPath:            desktopResult.IconPath,
 		}, nil
 	}
 
-	tempPath, digest, err := m.download(
-		ctx,
-		asset.URL,
-		installDir,
-		request.ID,
-		request.RequireStatic,
-	)
+	tempPath, digest, err := m.download(ctx, asset.URL, installDir, request.ID, request.RequireStatic)
 	if err != nil {
 		return nil, err
 	}
@@ -389,6 +400,13 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 			action = "up-to-date"
 		}
 
+		desktopResult, err := m.syncDesktopIntegration(ctx, request, destination, oldState)
+		if err != nil {
+			return nil, err
+		}
+
+		setDesktopState(&newState, request, desktopResult)
+
 		if err := writeState(statePath, newState); err != nil {
 			return nil, fmt.Errorf("update installation state: %w", err)
 		}
@@ -402,6 +420,8 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 			SHA256:              digest,
 			SignatureVerified:   verified,
 			VerifiedFingerprint: fingerprint,
+			DesktopPath:         desktopResult.DesktopPath,
+			IconPath:            desktopResult.IconPath,
 		}, nil
 	}
 
@@ -430,6 +450,15 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		return nil, fmt.Errorf("install binary: %w", err)
 	}
 
+	desktopResult, err := m.syncDesktopIntegration(ctx, request, destination, oldState)
+	if err != nil {
+		restoreBackup()
+
+		return nil, fmt.Errorf("desktop integration: %w", err)
+	}
+
+	setDesktopState(&newState, request, desktopResult)
+
 	if err := writeState(statePath, newState); err != nil {
 		restoreBackup()
 		return nil, fmt.Errorf("save installation state: %w", err)
@@ -453,6 +482,8 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		SHA256:              digest,
 		SignatureVerified:   verified,
 		VerifiedFingerprint: fingerprint,
+		DesktopPath:         desktopResult.DesktopPath,
+		IconPath:            desktopResult.IconPath,
 	}, nil
 }
 

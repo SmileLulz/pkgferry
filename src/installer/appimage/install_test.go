@@ -94,10 +94,11 @@ func TestInstallAndSkipUnchangedRelease(t *testing.T) {
 	}
 
 	request := Request{
-		ID:         "test-app",
-		Name:       "Test App",
-		ReleaseURL: server.URL + "/releases/latest",
-		InstallDir: installDir,
+		ID:                 "test-app",
+		Name:               "Test App",
+		ReleaseURL:         server.URL + "/releases/latest",
+		InstallDir:         installDir,
+		DesktopIntegration: true,
 	}
 
 	first, err := manager.Install(context.Background(), request)

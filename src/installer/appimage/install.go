@@ -25,22 +25,21 @@ const defaultMaxDownloadBytes int64 = 4 << 30
 var appIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 type Request struct {
-	ID              string
-	Name            string
-	ReleaseURL      string
-	ReleaseTagRegex string
-	AssetPattern    string
-
+	ID                  string
+	Name                string
+	Description         string
+	ReleaseURL          string
+	ReleaseTagRegex     string
+	AssetPattern        string
 	InstallDir          string
 	InstallDirSubfolder bool
-
-	ChecksumURL      string
-	SignatureURL     string
-	PublicKeyURL     string
-	GPGFingerprint   string
-	RequireSignature bool
-
-	IconURL string
+	ChecksumURL         string
+	SignatureURL        string
+	PublicKeyURL        string
+	GPGFingerprint      string
+	RequireSignature    bool
+	DesktopIntegration  bool
+	IconURL             string
 }
 
 type Result struct {
@@ -288,19 +287,12 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 			return nil, fmt.Errorf("required publisher signature was not verified")
 		}
 
-		desktop, err := prepareDesktopIntegration(ctx, request, destination, m.client)
-		if err != nil {
-			return nil, fmt.Errorf("prepare desktop integration: %w", err)
-		}
-
-		desktopResult, err := installDesktopIntegration(request.ID, request.Name, destination, desktop)
+		desktopResult, err := m.syncDesktopIntegration(ctx, request, destination, oldState)
 		if err != nil {
 			return nil, fmt.Errorf("refresh desktop integration: %w", err)
 		}
 
-		if err := removeOldManagedIcon(oldState.IconPath, desktopResult.IconPath); err != nil {
-			return nil, err
-		}
+		setDesktopState(oldState, request, desktopResult)
 
 		oldState.Name = request.Name
 		oldState.ChecksumURL = checksumURL
@@ -309,9 +301,6 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		oldState.GPGFingerprint = request.GPGFingerprint
 		oldState.SignatureVerified = verified
 		oldState.VerifiedFingerprint = fingerprint
-		oldState.IconURL = request.IconURL
-		oldState.DesktopPath = desktopResult.DesktopPath
-		oldState.IconPath = desktopResult.IconPath
 		oldState.UpdatedAt = time.Now().UTC()
 
 		if err := writeState(statePath, *oldState); err != nil {
@@ -383,29 +372,16 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		GPGFingerprint:      request.GPGFingerprint,
 		SignatureVerified:   verified,
 		VerifiedFingerprint: fingerprint,
-		IconURL:             request.IconURL,
 		UpdatedAt:           time.Now().UTC(),
 	}
 
-	desktop, err := prepareDesktopIntegration(ctx, request, tempPath, m.client)
-	if err != nil {
-		return nil, fmt.Errorf("prepare desktop integration: %w", err)
-	}
-
 	if existing && digest == existingHash {
-		desktopResult, err := installDesktopIntegration(request.ID, request.Name, destination, desktop)
+		desktopResult, err := m.syncDesktopIntegration(ctx, request, destination, oldState)
 		if err != nil {
 			return nil, fmt.Errorf("refresh desktop integration: %w", err)
 		}
 
-		if stateExists {
-			if err := removeOldManagedIcon(oldState.IconPath, desktopResult.IconPath); err != nil {
-				return nil, err
-			}
-		}
-
-		newState.DesktopPath = desktopResult.DesktopPath
-		newState.IconPath = desktopResult.IconPath
+		setDesktopState(&newState, request, desktopResult)
 
 		if err := writeState(statePath, newState); err != nil {
 			return nil, fmt.Errorf("update installation state: %w", err)
@@ -465,7 +441,7 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		return nil, fmt.Errorf("install AppImage: %w", err)
 	}
 
-	desktopResult, err := installDesktopIntegration(request.ID, request.Name, destination, desktop)
+	desktopResult, err := m.syncDesktopIntegration(ctx, request, destination, oldState)
 	if err != nil {
 		restoreBackup()
 
@@ -475,11 +451,7 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		)
 	}
 
-	if stateExists {
-		if err := removeOldManagedIcon(oldState.IconPath, desktopResult.IconPath); err != nil {
-			return nil, fmt.Errorf("remove obsolete icon: %w", err)
-		}
-	}
+	setDesktopState(&newState, request, desktopResult)
 
 	newState.DesktopPath = desktopResult.DesktopPath
 	newState.IconPath = desktopResult.IconPath

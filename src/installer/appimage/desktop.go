@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,13 +15,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/SmileLulz/pkgferry/src/installer/integrity"
+	desktopintegration "github.com/SmileLulz/pkgferry/src/installer/desktop"
 )
 
 const (
 	maxFilesystemListing = 16 << 20
 	maxDesktopFileSize   = 1 << 20
-	maxIconFileSize      = 8 << 20
 )
 
 type desktopMetadata struct {
@@ -40,10 +38,7 @@ type preparedDesktop struct {
 	IconExt  string
 }
 
-type desktopInstallResult struct {
-	DesktopPath string
-	IconPath    string
-}
+type desktopInstallResult = desktopintegration.Result
 
 type limitedBuffer struct {
 	bytes.Buffer
@@ -444,82 +439,25 @@ func iconCandidates(files []string, iconName string) []string {
 }
 
 func validateIcon(data []byte) (string, error) {
-	if len(data) == 0 || len(data) > maxIconFileSize {
-		return "", fmt.Errorf("invalid icon size")
+	return desktopintegration.ValidateIcon(data)
+}
+
+func fetchExternalIcon(
+	ctx context.Context,
+	client *http.Client,
+	iconURL string,
+) ([]byte, string, error) {
+	data, err := desktopintegration.FetchIcon(ctx, client, iconURL)
+	if err != nil {
+		return nil, "", err
 	}
 
-	pngMagic := []byte{
-		0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A,
+	ext, err := desktopintegration.ValidateIcon(data)
+	if err != nil {
+		return nil, "", err
 	}
 
-	if bytes.HasPrefix(data, pngMagic) {
-		return ".png", nil
-	}
-
-	decoder := xml.NewDecoder(bytes.NewReader(data))
-
-	foundSVG := false
-	depth := 0
-
-	for {
-		token, err := decoder.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", fmt.Errorf("invalid SVG: %w", err)
-		}
-
-		switch token := token.(type) {
-		case xml.Directive:
-			return "", fmt.Errorf("SVG directives are not allowed")
-
-		case xml.StartElement:
-			depth++
-
-			if depth == 1 {
-				if token.Name.Local != "svg" {
-					return "", fmt.Errorf("icon is not an SVG")
-				}
-				foundSVG = true
-			}
-
-			if strings.EqualFold(token.Name.Local, "script") ||
-				strings.EqualFold(token.Name.Local, "foreignObject") {
-				return "", fmt.Errorf("active SVG elements are not allowed")
-			}
-
-			for _, attr := range token.Attr {
-				name := strings.ToLower(attr.Name.Local)
-				value := strings.ToLower(strings.TrimSpace(attr.Value))
-
-				if strings.HasPrefix(name, "on") {
-					return "", fmt.Errorf("SVG event handlers are not allowed")
-				}
-
-				if (name == "href" || name == "src") &&
-					value != "" &&
-					!strings.HasPrefix(value, "#") {
-					return "", fmt.Errorf("external SVG references are not allowed")
-				}
-
-				if strings.Contains(value, "url(") ||
-					strings.Contains(value, "javascript:") ||
-					strings.Contains(value, "@import") {
-					return "", fmt.Errorf("external SVG resources are not allowed")
-				}
-			}
-
-		case xml.EndElement:
-			depth--
-		}
-	}
-
-	if !foundSVG {
-		return "", fmt.Errorf("icon is not an SVG")
-	}
-
-	return ".svg", nil
+	return data, ext, nil
 }
 
 func extractDesktopMetadata(ctx context.Context, imagePath string) (*preparedDesktop, error) {
@@ -578,7 +516,7 @@ func extractDesktopMetadata(ctx context.Context, imagePath string) (*preparedDes
 			imagePath,
 			offset,
 			candidate,
-			maxIconFileSize,
+			desktopintegration.MaxIconFileSize,
 		)
 		if err != nil {
 			continue
@@ -621,295 +559,4 @@ func prepareDesktopIntegration(
 	}
 
 	return result, nil
-}
-
-func fetchExternalIcon(
-	ctx context.Context,
-	client *http.Client,
-	iconURL string,
-) ([]byte, string, error) {
-	data, err := integrity.FetchResource(ctx, client, iconURL, maxIconFileSize)
-	if err != nil {
-		return nil, "", fmt.Errorf("download application icon: %w", err)
-	}
-
-	ext, err := validateIcon(data)
-	if err != nil {
-		return nil, "", err
-	}
-
-	return data, ext, nil
-}
-
-func escapeDesktopValue(value string) string {
-	value = cleanDesktopValue(value)
-
-	return strings.NewReplacer(
-		`\`, `\\`,
-		"\t", `\t`,
-	).Replace(value)
-}
-
-func desktopExecArgument(value string) string {
-	return `"` + strings.NewReplacer(
-		`\`, `\\`,
-		`"`, `\"`,
-		"`", "\\`",
-		"$", `\$`,
-		"%", "%%",
-	).Replace(value) + `"`
-}
-
-func normalizeCategories(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return "Utility;"
-	}
-
-	var categories []string
-
-	for item := range strings.SplitSeq(value, ";") {
-		item = strings.TrimSpace(item)
-
-		if item == "" {
-			continue
-		}
-
-		var valid strings.Builder
-
-		for _, char := range item {
-			if (char >= 'a' && char <= 'z') ||
-				(char >= 'A' && char <= 'Z') ||
-				(char >= '0' && char <= '9') ||
-				char == '-' {
-				valid.WriteRune(char)
-			}
-		}
-
-		if valid.Len() > 0 {
-			categories = append(categories, valid.String())
-		}
-	}
-
-	if len(categories) == 0 {
-		return "Utility;"
-	}
-
-	return strings.Join(categories, ";") + ";"
-}
-
-func desktopFileContents(
-	name string,
-	executable string,
-	iconName string,
-	metadata desktopMetadata,
-) []byte {
-	if iconName == "" {
-		iconName = "application-x-executable"
-	}
-
-	terminal := "false"
-
-	if metadata.Terminal {
-		terminal = "true"
-	}
-
-	execLine := desktopExecArgument(executable)
-
-	switch metadata.FieldCode {
-	case "%U", "%u", "%F", "%f":
-		execLine += " " + metadata.FieldCode
-	}
-
-	var content strings.Builder
-
-	content.WriteString("[Desktop Entry]\n")
-	content.WriteString("Version=1.0\n")
-	content.WriteString("Type=Application\n")
-
-	writeDesktopLine(&content, "Name=", escapeDesktopValue(name))
-	writeDesktopLine(&content, "Exec=", execLine)
-	writeDesktopLine(&content, "Icon=", escapeDesktopValue(iconName))
-	writeDesktopLine(&content, "Terminal=", terminal)
-	writeDesktopLine(&content, "Categories=", normalizeCategories(metadata.Categories))
-
-	content.WriteString("StartupNotify=true\n")
-	content.WriteString("X-AppImage=true\n")
-	content.WriteString("X-Pkgferry-Managed=true\n")
-
-	if metadata.Comment != "" {
-		writeDesktopLine(&content, "Comment=", escapeDesktopValue(metadata.Comment))
-	}
-
-	if metadata.GenericName != "" {
-		writeDesktopLine(&content, "GenericName=", escapeDesktopValue(metadata.GenericName))
-	}
-
-	return []byte(content.String())
-}
-
-func writeDesktopLine(builder *strings.Builder, key string, value string) {
-	builder.WriteString(key)
-	builder.WriteString(value)
-	builder.WriteByte('\n')
-}
-
-func userDataHome() (string, error) {
-	if value := os.Getenv("XDG_DATA_HOME"); value != "" {
-		if !filepath.IsAbs(value) {
-			return "", fmt.Errorf("XDG_DATA_HOME must be absolute")
-		}
-
-		return filepath.Clean(value), nil
-	}
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-
-	return filepath.Join(home, ".local", "share"), nil
-}
-
-func writeAtomicFile(destination string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(destination)
-
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-
-	file, err := os.CreateTemp(dir, ".pkgferry-*.tmp")
-	if err != nil {
-		return err
-	}
-
-	temporary := file.Name()
-	defer os.Remove(temporary)
-
-	if err := file.Chmod(mode); err != nil {
-		_ = file.Close()
-		return err
-	}
-
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		return err
-	}
-
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return err
-	}
-
-	if err := file.Close(); err != nil {
-		return err
-	}
-
-	return os.Rename(temporary, destination)
-}
-
-func installDesktopIntegration(
-	id string,
-	name string,
-	executable string,
-	prepared *preparedDesktop,
-) (*desktopInstallResult, error) {
-	if !appIDPattern.MatchString(id) {
-		return nil, fmt.Errorf("invalid application ID for desktop integration")
-	}
-
-	dataHome, err := userDataHome()
-	if err != nil {
-		return nil, err
-	}
-
-	desktopPath := filepath.Join(dataHome, "applications", id+".desktop")
-
-	iconName := "application-x-executable"
-	iconPath := ""
-
-	if len(prepared.Icon) > 0 {
-		if _, err := validateIcon(prepared.Icon); err != nil {
-			return nil, err
-		}
-
-		if prepared.IconExt != ".png" && prepared.IconExt != ".svg" {
-			return nil, fmt.Errorf("unsupported icon extension")
-		}
-
-		iconName = id
-
-		directory := "scalable"
-		if prepared.IconExt == ".png" {
-			directory = "256x256"
-		}
-
-		iconPath = filepath.Join(
-			dataHome,
-			"icons",
-			"hicolor",
-			directory,
-			"apps",
-			id+prepared.IconExt,
-		)
-
-		if err := writeAtomicFile(iconPath, prepared.Icon, 0o644); err != nil {
-			return nil, fmt.Errorf("install application icon: %w", err)
-		}
-	}
-
-	desktopData := desktopFileContents(name, executable, iconName, prepared.Metadata)
-
-	if err := writeAtomicFile(desktopPath, desktopData, 0o644); err != nil {
-		return nil, fmt.Errorf("install desktop entry: %w", err)
-	}
-
-	return &desktopInstallResult{
-		DesktopPath: desktopPath,
-		IconPath:    iconPath,
-	}, nil
-}
-
-func removeOldManagedIcon(previous, current string) error {
-	if previous == "" || previous == current {
-		return nil
-	}
-
-	dataHome, err := userDataHome()
-	if err != nil {
-		return err
-	}
-
-	iconRoot := filepath.Join(dataHome, "icons", "hicolor")
-
-	previous, err = filepath.Abs(previous)
-	if err != nil {
-		return err
-	}
-
-	relative, err := filepath.Rel(iconRoot, previous)
-	if err != nil {
-		return err
-	}
-
-	if relative == "." ||
-		relative == ".." ||
-		strings.HasPrefix(relative, ".."+string(filepath.Separator)) ||
-		filepath.IsAbs(relative) {
-		return fmt.Errorf("refusing to remove an unmanaged icon path")
-	}
-
-	info, err := os.Lstat(previous)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-
-		return err
-	}
-
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("refusing to remove a non-regular icon file")
-	}
-
-	return os.Remove(previous)
 }

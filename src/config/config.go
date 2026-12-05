@@ -26,11 +26,13 @@ type Config struct {
 type AppImageConfig struct {
 	InstallDir          string `toml:"install_dir"`
 	InstallDirSubfolder bool   `toml:"install_dir_subfolder"`
+	DesktopIntegration  bool   `toml:"desktop_integration"`
 }
 
 type BinaryConfig struct {
 	InstallDir          string `toml:"install_dir"`
 	InstallDirSubfolder bool   `toml:"install_dir_subfolder"`
+	DesktopIntegration  bool   `toml:"desktop_integration"`
 }
 
 type diskConfig struct {
@@ -44,10 +46,12 @@ func Default() *Config {
 		AppImage: AppImageConfig{
 			InstallDir:          "~/Applications",
 			InstallDirSubfolder: true,
+			DesktopIntegration:  false,
 		},
 		Binary: BinaryConfig{
 			InstallDir:          "~/.local/bin",
 			InstallDirSubfolder: false,
+			DesktopIntegration:  false,
 		},
 	}
 }

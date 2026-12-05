@@ -24,6 +24,11 @@ PKGFERRY_BIN="${PKGFERRY_BIN:-pkgferry}"
 APP_ID="{{.ID}}"
 APP_NAME="Replace with application name"
 
+# Optional application description.
+# Used as the desktop entry's Comment property.
+# Empty preserves the AppImage's embedded comment, if available.
+APP_DESCRIPTION=""
+
 # Public HTML release page.
 RELEASE_URL="https://github.com/OWNER/REPOSITORY/releases/latest"
 
@@ -73,6 +78,12 @@ APP_REQUIRE_SIGNATURE="false"
 # Desktop integration
 # ================================
 
+# true  = force enable
+# false = force disable
+# empty = use [appimage].desktop_integration from global config
+APP_DESKTOP_INTEGRATION=""
+
+# Optional external icon URL.
 # Empty extracts an icon from the AppImage when possible.
 APP_ICON_URL=""
 
@@ -88,6 +99,10 @@ args=(
     --name "$APP_NAME"
     --release-url "$RELEASE_URL"
 )
+
+if [[ -n "$APP_DESCRIPTION" ]]; then
+    args+=(--description "$APP_DESCRIPTION")
+fi
 
 if [[ -n "$APP_RELEASE_TAG_REGEX" ]]; then
     args+=(--release-tag-regex "$APP_RELEASE_TAG_REGEX")
@@ -142,6 +157,21 @@ case "$APP_REQUIRE_SIGNATURE" in
         echo "Invalid APP_REQUIRE_SIGNATURE: $APP_REQUIRE_SIGNATURE" >&2
         exit 1
         ;;
+esac
+
+case "$APP_DESKTOP_INTEGRATION" in
+	true)
+		args+=(--desktop-integration)
+		;;
+	false)
+		args+=(--no-desktop-integration)
+		;;
+	"")
+		;;
+	*)
+		echo "Invalid APP_DESKTOP_INTEGRATION: $APP_DESKTOP_INTEGRATION" >&2
+		exit 1
+		;;
 esac
 
 if [[ -n "$APP_ICON_URL" ]]; then

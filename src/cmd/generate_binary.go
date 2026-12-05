@@ -23,6 +23,11 @@ PKGFERRY_BIN="${PKGFERRY_BIN:-pkgferry}"
 APP_ID="{{.ID}}"
 APP_NAME="Replace with application name"
 
+# Optional application description.
+# Used as the desktop entry's Comment property.
+# Empty leaves the description unset.
+APP_DESCRIPTION=""
+
 # Optional installed executable filename.
 # Empty uses APP_ID.
 APP_BINARY_NAME=""
@@ -62,6 +67,18 @@ APP_REQUIRE_SIGNATURE="false"
 APP_REQUIRE_STATIC="false"
 
 # ================================
+# Desktop integration
+# ================================
+
+# true  = force enable
+# false = force disable
+# empty = use [binary].desktop_integration from global config
+APP_DESKTOP_INTEGRATION=""
+
+# Optional application icon URL.
+APP_ICON_URL=""
+
+# ================================
 # Installation
 # ================================
 
@@ -73,6 +90,10 @@ args=(
     --name "$APP_NAME"
     --release-url "$RELEASE_URL"
 )
+
+if [[ -n "$APP_DESCRIPTION" ]]; then
+    args+=(--description "$APP_DESCRIPTION")
+fi
 
 if [[ -n "$APP_BINARY_NAME" ]]; then
     args+=(--binary-name "$APP_BINARY_NAME")
@@ -144,6 +165,25 @@ case "$APP_REQUIRE_STATIC" in
         exit 1
         ;;
 esac
+
+case "$APP_DESKTOP_INTEGRATION" in
+	true)
+		args+=(--desktop-integration)
+		;;
+	false)
+		args+=(--no-desktop-integration)
+		;;
+	"")
+		;;
+	*)
+		echo "Invalid APP_DESKTOP_INTEGRATION: $APP_DESKTOP_INTEGRATION" >&2
+		exit 1
+		;;
+esac
+
+if [[ -n "$APP_ICON_URL" ]]; then
+	args+=(--icon-url "$APP_ICON_URL")
+fi
 
 exec "${args[@]}" "$@"
 `
