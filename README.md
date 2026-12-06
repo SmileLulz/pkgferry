@@ -1,7 +1,7 @@
 <div align="center">
   <h1>pkgferry</h1>
-  <h3>A lightweight git releases installer for Linux</h3>
-  <p><b>pkgferry</b> generates small, application-specific installer scripts and manages AppImage installations and updates through a central Go-based CLI. It discovers releases directly from public HTML pages without relying on hosting-provider APIs.</p>
+  <h3>A lightweight application installer for Linux</h3>
+  <p><b>pkgferry</b> generates lightweight, standalone Bash installer scripts for individual applications and manages their installation, updates, and removal. It discovers software releases directly from public HTML release pages instead of relying on GitHub, GitLab, or other hosting-provider APIs.</p>
 </div>
 
 <br>
@@ -13,23 +13,30 @@
 
 ## Features
 
-- Generate reusable installer scripts for individual applications
-- Install and update AppImages with a single command
-- Discover releases directly from public HTML pages
-- No dependency on GitHub, GitLab, or other hosting-provider APIs
-- Select releases using regular expressions
-- Filter AppImage assets using regular expressions
-- Automatic architecture-aware asset selection
-- Optional publisher SHA-256 checksum verification
-- Optional GPG signature verification
-- Automatic desktop entry creation
-- Extract application icons and metadata when available
-- Configurable installation directories
-- Installation state and SHA-256 tracking
-- Shell completion for Bash, Zsh, Fish, and PowerShell
-- Manual page generation
-- Static Linux binaries and native Linux packages
-- No daemon or background service
+- Generate application-specific Bash installer scripts.
+- Install and update AppImages and standalone Linux binaries.
+- Discover releases and downloadable assets from public HTML pages.
+- Select release tags and assets using regular expressions.
+- Automatic architecture-aware asset selection.
+- Optional SHA-256 checksum verification.
+- Optional detached GPG signature verification.
+- Support for pinned OpenPGP fingerprints.
+- Optional desktop entries and application icons.
+- AppImage desktop metadata and icon extraction.
+- Configurable installation directories.
+- Track installed applications and installation state.
+- List applications managed by pkgferry.
+- Completely uninstall managed applications.
+- XDG-compliant configuration and state directories.
+- No daemon or background service.
+
+## Supported Backends
+
+| Backend  | Description                                                                  | Status    |
+| -------- | ---------------------------------------------------------------------------- | --------- |
+| AppImage | Install, update, and remove AppImages. Supports optional desktop integration | Available |
+| Binary   | Install, update, and remove standalone Linux ELF executables                 | Available |
+| Native   | Native Linux package management                                              | Planned   |
 
 ## Requirements
 
@@ -38,211 +45,321 @@
 - Bash for generated installer scripts
 - Internet access to public release pages and download assets
 
-Optional tools:
+Optional dependencies:
 
-- `unsquashfs` for extracting embedded AppImage metadata and icons
-- `gpg` or `gpg2` for GPG signature verification
+| Dependency      | Purpose                                              |
+| --------------- | ---------------------------------------------------- |
+| `unsquashfs`    | Extract embedded AppImage desktop metadata and icons |
+| `gpg` or `gpg2` | Verify OpenPGP signatures                            |
 
-Neither optional tool is required for basic AppImage installation.
+These optional tools are not required for basic installation.
 
-## Install
+## Installation
+
+### Build from source
+
+```bash
+git clone https://github.com/SmileLulz/pkgferry.git
+cd pkgferry
+
+./build.sh go
+```
+
+Install the executable:
+
+```bash
+install -Dm755 pkgferry ~/.local/bin/pkgferry
+```
+
+Make sure `~/.local/bin` is included in your `PATH`.
 
 ### Prebuilt binaries
 
-Download the appropriate binary from the [releases page](https://github.com/SmileLulz/pkgferry/releases).
+Download the appropriate Linux binary from the [releases page](https://github.com/SmileLulz/pkgferry/releases).
 
-Currently supported targets:
+Available build targets include:
 
 - Linux amd64
 - Linux arm64
 - Linux arm (ARMv7)
 - Linux riscv64
 
-Install the binary:
+## Getting Started
+
+pkgferry supports two installation workflows.
+
+1. Generate a dedicated installer script for an application.
+2. Install an application directly through the CLI.
+
+Generated scripts are recommended when managing multiple applications because each script keeps its own application configuration.
+
+### Generate an installer
+
+Generate an AppImage installer:
 
 ```bash
-chmod +x pkgferry-*-linux-amd64
-install -Dm755 pkgferry-*-linux-amd64 ~/.local/bin/pkgferry
+pkgferry generate appimage ./scripts/my-app.sh
 ```
 
-Make sure `~/.local/bin` is included in your PATH.
-
-### Build from source
+Generate a standalone binary installer:
 
 ```bash
-git clone https://github.com/SmileLulz/pkgferry
-cd pkgferry
-./build.sh go
+pkgferry generate binary ./scripts/my-tool.sh
 ```
 
-Install the binary:
+The `generate` command also has the `gen` alias:
 
 ```bash
-install -Dm755 pkgferry ~/.local/bin/pkgferry
+pkgferry gen appimage ./scripts/my-app.sh
 ```
 
-### Arch Linux
+The output filename is converted into an application ID automatically.
 
-Requirements:
+For example:
 
-- base-devel
-- Go
-- Git
-
-Build and install:
-
-```bash
-git clone https://github.com/SmileLulz/pkgferry
-cd pkgferry
-./build.sh arch
-sudo pacman -U dist/pkgferry-*.pkg.tar.zst
+```
+my-app.sh        -> my-app
+ente-auth.sh     -> ente-auth
+gitfourchette.sh -> gitfourchette
 ```
 
-### Debian / Ubuntu
-
-Build and install:
-
-```bash
-git clone https://github.com/SmileLulz/pkgferry
-cd pkgferry
-./build.sh deb
-sudo apt install ./dist/pkgferry_*.deb
-```
-
-### Fedora / RHEL
-
-Build and install:
-
-```bash
-git clone https://github.com/SmileLulz/pkgferry
-cd pkgferry
-./build.sh rpm
-sudo dnf install ./dist/pkgferry-*.rpm
-```
-
-DEB and RPM packages are built with nfpm. Arch packages are built with makepkg.
-
-These packages install pkgferry itself. AppImage is the currently implemented application installer backend.
-
-## Commands
-
-| Command | What it does |
-| --- | --- |
-| `pkgferry generate appimage <path>` | Generate an AppImage installer script |
-| `pkgferry install appimage` | Install or update an AppImage |
-| `pkgferry version` | Display version information |
-| `pkgferry completion <shell>` | Generate shell completion scripts |
-| `pkgferry man [directory]` | Generate Unix manual pages |
-| `pkgferry --help` | Display command help |
-
-The `generate` command also has the `gen` alias.
-
-## Usage
-
-### Generate an AppImage installer
-
-```bash
-pkgferry generate appimage ./scripts/gitfourchette.sh
-```
-
-Short form:
-
-```bash
-pkgferry --gen appimage ./scripts/gitfourchette.sh
-```
-
-The output script is executable and contains the configuration for one application.
-
-The filename is automatically converted into an application ID:
-
-```text
-gitfourchette.sh  -> gitfourchette
-ente-auth.sh      -> ente-auth
-```
+Generated scripts are executable and contain editable application settings.
 
 ### Configure the generated script
 
-Open the generated script and edit its application settings:
+Open the generated script and configure the application name, release page, and other required properties.
+
+Example:
 
 ```bash
 APP_ID="gitfourchette"
 APP_NAME="GitFourchette"
+APP_DESCRIPTION="A Git repository manager"
 
 RELEASE_URL="https://github.com/GitFourchette/GitFourchette/releases/latest"
-
-APP_RELEASE_TAG_REGEX=""
 
 APP_ASSET_REGEX='(?i)^GitFourchette-[0-9][0-9A-Za-z._+-]*-(x86_64|amd64)\.AppImage$'
 ```
 
-The release URL points to the public release page. The asset regex is optional and can be used when a project publishes multiple AppImage files.
-
-Other available settings cover:
-
-- Installation directory
-- Application-specific installation subdirectories
-- Publisher checksums
-- GPG signatures and public keys
-- Expected publisher fingerprint
-- External application icon
-
-The generated script already handles downloading, validation, installation, and updates. You only need to configure the application.
-
-### Install or update
-
-Run the generated script:
+Save the script and execute it:
 
 ```bash
-./scripts/gitfourchette.sh
+./scripts/my-app.sh
 ```
 
-The same command handles both initial installation and subsequent updates.
+The same script can be executed again to check for and install updates.
 
-pkgferry checks the selected release, downloads the appropriate asset, validates it, and installs it. When the installed version is already current, it avoids downloading the same file again.
+## Generated Script Configuration
 
-### Selecting a release channel
+Generated scripts contain settings for controlling application discovery, installation, integrity verification, and desktop integration.
 
-Some projects publish multiple applications or release channels in the same repository.
+Empty values generally mean that the corresponding setting should use automatic detection or global configuration.
 
-You can use `APP_RELEASE_TAG_REGEX` to select the appropriate release:
+### Common properties
+
+These properties are available in both AppImage and Binary scripts.
+
+| Property                    | Description                                              | Default                 |
+| --------------------------- | -------------------------------------------------------- | ----------------------- |
+| `PKGFERRY_BIN`              | pkgferry executable to invoke                            | `pkgferry`              |
+| `APP_ID`                    | Unique application identifier                            | Generated from filename |
+| `APP_NAME`                  | Application display name                                 | Placeholder             |
+| `APP_DESCRIPTION`           | Optional application description for the desktop entry   | Empty                   |
+| `RELEASE_URL`               | Public HTML release page URL                             | Example URL             |
+| `APP_RELEASE_TAG_REGEX`     | Regular expression used to select release tags           | Empty                   |
+| `APP_ASSET_REGEX`           | Regular expression used to filter downloadable assets    | Empty                   |
+| `APP_INSTALL_DIR`           | Override the configured installation directory           | Empty                   |
+| `APP_INSTALL_DIR_SUBFOLDER` | Control application-specific installation subdirectories | Empty                   |
+| `APP_CHECKSUM_URL`          | Explicit publisher checksum file URL                     | Empty                   |
+| `APP_SIGNATURE_URL`         | Explicit detached GPG signature URL                      | Empty                   |
+| `APP_GPG_KEY_URL`           | Publisher OpenPGP public key URL                         | Empty                   |
+| `APP_GPG_FINGERPRINT`       | Expected publisher OpenPGP fingerprint                   | Empty                   |
+| `APP_REQUIRE_SIGNATURE`     | Reject missing or unverified signatures when enabled     | `false`                 |
+| `APP_DESKTOP_INTEGRATION`   | Enable or disable desktop integration                    | Empty                   |
+| `APP_ICON_URL`              | External application icon URL                            | Empty                   |
+
+### AppImage-specific properties
+
+| Property                | Description                                          | Default |
+| ----------------------- | ---------------------------------------------------- | ------- |
+| `APP_DESCRIPTION`       | Overrides the embedded desktop comment when provided | Empty   |
+| `APP_REQUIRE_SIGNATURE` | Require a cryptographically verified signature       | `false` |
+| `APP_ICON_URL`          | Override the embedded application icon               | Empty   |
+
+When no external icon URL is provided, pkgferry attempts to extract an icon from the AppImage when desktop integration is enabled.
+
+When `APP_DESCRIPTION` is empty, an embedded AppImage comment is preserved when available.
+
+### Binary-specific properties
+
+| Property             | Description                               | Default              |
+| -------------------- | ----------------------------------------- | -------------------- |
+| `APP_BINARY_NAME`    | Installed executable filename             | Empty, uses `APP_ID` |
+| `APP_REQUIRE_STATIC` | Reject dynamically linked ELF executables | `false`              |
+
+Binary installation validates the downloaded executable's ELF architecture against the host architecture.
+
+When `APP_REQUIRE_STATIC` is enabled, dynamically linked executables are rejected.
+
+### Boolean and inheritance behavior
+
+Some generated script properties support three values:
+
+| Value   | Meaning                                                    |
+| ------- | ---------------------------------------------------------- |
+| `true`  | Explicitly enable the feature                              |
+| `false` | Explicitly disable the feature                             |
+| Empty   | Inherit the global configuration or use automatic behavior |
+
+This behavior applies to:
+
+- `APP_INSTALL_DIR_SUBFOLDER`
+- `APP_DESKTOP_INTEGRATION`
+
+For example:
 
 ```bash
-RELEASE_URL="https://github.com/owner/repository/releases"
+APP_INSTALL_DIR_SUBFOLDER="true"
+APP_DESKTOP_INTEGRATION="false"
+```
+
+This creates an application-specific installation directory while explicitly disabling desktop integration.
+
+## Release Discovery and Asset Selection
+
+pkgferry reads public HTML release pages and discovers release tags and downloadable assets.
+
+It does not depend on hosting-provider APIs.
+
+### Release selection
+
+`APP_RELEASE_TAG_REGEX` can filter release tags when a repository publishes multiple applications or release channels.
+
+Example:
+
+```bash
+RELEASE_URL="https://github.com/ente-io/ente/releases"
 
 APP_RELEASE_TAG_REGEX='^auth-v[0-9]+\.[0-9]+\.[0-9]+$'
 ```
 
-This selects the first matching release tag found in the release listing.
+Leave it empty to use the provider's default latest-release page.
 
-Leave the setting empty to use the hosting provider's default latest-release page.
+### Asset selection
 
-### Filtering AppImage assets
+`APP_ASSET_REGEX` filters downloadable assets.
 
-For projects publishing multiple AppImage files, specify an asset regex:
+Example:
 
 ```bash
 APP_ASSET_REGEX='(?i)(x86_64|amd64).*\.AppImage$'
 ```
 
-The backend filters the discovered assets and checks their ELF architecture against the current machine.
+This is useful when a project publishes several architectures or multiple application packages in the same release.
 
-If multiple equally suitable assets remain, pkgferry reports the ambiguity instead of choosing one arbitrarily.
+Architecture-aware selection is performed automatically after filtering. Ambiguous selections are rejected instead of choosing an arbitrary asset.
 
-### Direct CLI usage
+## Integrity Verification
 
-You can also install an application without generating a script:
+pkgferry supports optional SHA-256 checksum and OpenPGP signature verification.
+
+### SHA-256 checksums
+
+`APP_CHECKSUM_URL` specifies a publisher-provided checksum file.
+
+```bash
+APP_CHECKSUM_URL="https://example.com/SHA256SUMS"
+```
+
+When empty, pkgferry attempts to discover a checksum asset from the release page.
+
+### GPG signatures
+
+The following properties configure detached signature verification:
+
+```bash
+APP_SIGNATURE_URL="https://example.com/application.tar.gz.asc"
+APP_GPG_KEY_URL="https://example.com/public-key.asc"
+APP_GPG_FINGERPRINT="EXPECTED_PUBLISHER_FINGERPRINT"
+APP_REQUIRE_SIGNATURE="true"
+```
+
+When signature verification is required, installation is rejected if a valid, trusted signature cannot be established.
+
+A pinned publisher fingerprint is important for authenticating the signing key.
+
+**Security note:** A checksum downloaded from the same release page as the application provides integrity checking, but does not independently authenticate the publisher. Signature verification with a trusted, pinned fingerprint provides a stronger authenticity check.
+
+## Desktop Integration
+
+Desktop integration is optional and disabled by default for both backends.
+
+When enabled, pkgferry can create:
+
+- Application menu entries (`.desktop` files)
+- Application icons
+- Application names and descriptions
+- Appropriate launcher execution paths
+
+AppImage integration can extract existing desktop metadata and icons from the AppImage.
+
+Binary integration creates a basic launcher for the installed executable. An external icon can be supplied through `APP_ICON_URL`.
+
+### Enable desktop integration
+
+In a generated script:
+
+```bash
+APP_DESKTOP_INTEGRATION="true"
+```
+
+Or enable it globally through the configuration file.
+
+To explicitly disable it:
+
+```bash
+APP_DESKTOP_INTEGRATION="false"
+```
+
+The description property is used as the desktop entry's `Comment` field. It is empty by default.
+
+Desktop entries and icons are installed in the user's XDG data directories. No system-wide desktop integration is performed.
+
+## Direct CLI Installation
+
+Applications can also be installed without generating scripts.
+
+### AppImage
 
 ```bash
 pkgferry install appimage \
-    --id gitfourchette \
-    --name GitFourchette \
-    --release-url "https://github.com/GitFourchette/GitFourchette/releases/latest" \
-    --asset-regex '(?i)^GitFourchette-[0-9][0-9A-Za-z._+-]*-(x86_64|amd64)\.AppImage$'
+    --id my-app \
+    --name "My Application" \
+    --description "An example application" \
+    --release-url "https://github.com/owner/repository/releases/latest"
 ```
 
-Use `pkgferry install appimage --help` to see all available options.
+### Binary
 
-## Configuration
+```bash
+pkgferry install binary \
+    --id my-tool \
+    --name "My Tool" \
+    --release-url "https://github.com/owner/repository/releases/latest"
+```
+
+Both installation commands support options for release selection, asset filtering, installation directories, checksums, signatures, and desktop integration.
+
+Binary also supports `--binary-name` and `--require-static`.
+
+Use the command help for the complete option list:
+
+```bash
+pkgferry install appimage --help
+pkgferry install binary --help
+```
+
+## Global Configuration
 
 Configuration is stored at:
 
@@ -250,218 +367,150 @@ Configuration is stored at:
 ~/.config/pkgferry/config.toml
 ```
 
-Default configuration:
+The configuration file is created automatically when pkgferry is first executed.
+
+### Default configuration
 
 ```toml
 [appimage]
 install_dir = "~/Applications"
 install_dir_subfolder = true
+desktop_integration = false
+
+[binary]
+install_dir = "~/.local/bin"
+install_dir_subfolder = false
+desktop_integration = false
 ```
 
-`install_dir` controls the base installation directory.
+### Configuration properties
 
-When `install_dir_subfolder` is enabled, each application gets its own directory:
+| Section    | Property                | Description                                | Default          |
+| ---------- | ----------------------- | ------------------------------------------ | ---------------- |
+| `appimage` | `install_dir`           | Base installation directory for AppImages  | `~/Applications` |
+| `appimage` | `install_dir_subfolder` | Create a subdirectory for each application | `true`           |
+| `appimage` | `desktop_integration`   | Enable desktop integration by default      | `false`          |
+| `binary`   | `install_dir`           | Base installation directory for binaries   | `~/.local/bin`   |
+| `binary`   | `install_dir_subfolder` | Create a subdirectory for each application | `false`          |
+| `binary`   | `desktop_integration`   | Enable desktop integration by default      | `false`          |
+
+### Installation directory behavior
+
+When AppImage subfolders are enabled:
 
 ```text
 ~/Applications/
-└── GitFourchette/
-    └── gitfourchette.AppImage
+    MyApplication/
+        MyApplication.AppImage
+    AnotherApplication/
+        AnotherApplication.AppImage
 ```
 
-Set it to `false` to install applications directly into the configured directory.
-
-A generated script can override these settings:
-
-```bash
-APP_INSTALL_DIR="$HOME/Games/Applications"
-APP_INSTALL_DIR_SUBFOLDER="true"
-```
-
-Leave either setting empty to use the global configuration.
-
-The configuration file is created automatically on the first invocation.
-
-## Installation state
-
-pkgferry stores application state separately from the installed AppImages:
+When Binary subfolders are disabled:
 
 ```text
-~/.local/state/pkgferry/
-└── apps/
-    ├── gitfourchette.json
-    └── ente-auth.json
+~/.local/bin/
+    my-tool
+    another-tool
 ```
 
-Each state file records information such as:
+Generated scripts can override the global installation directory and subfolder behavior for individual applications.
+
+Global settings are independent between the two backends.
+
+## Application Management
+
+pkgferry tracks applications installed through its own backends.
+
+### List installed applications
+
+```bash
+pkgferry list
+```
+
+Example output:
+
+```text
+AppImages:
+    Ente Auth (ente-auth) - auth-v4.4.27
+    SmileMPlayer (smilemplayer) - v1.2.0
+
+Binaries:
+    GitFourchette (gitfourchette) - v0.3.2
+```
+
+Categories are displayed only when they contain at least one installed application.
+
+Applications installed outside pkgferry are not included.
+
+Native Packages will be added when the Native backend is implemented.
+
+### Uninstall applications
+
+Remove an AppImage:
+
+```bash
+pkgferry uninstall appimage ente-auth
+```
+
+Remove a standalone binary:
+
+```bash
+pkgferry uninstall binary gitfourchette
+```
+
+The `remove` command is an alias:
+
+```bash
+pkgferry remove appimage ente-auth
+```
+
+Uninstallation removes the managed application executable or AppImage, its managed desktop entry and icon, and its pkgferry installation-state record.
+
+It does not recursively remove the surrounding installation directory.
+
+## Data and State Locations
+
+pkgferry follows the XDG Base Directory specification.
+
+| Data                  | Default location                     |
+| --------------------- | ------------------------------------ |
+| Configuration         | `~/.config/pkgferry/`                |
+| AppImage installation | `~/Applications/`                    |
+| Binary installation   | `~/.local/bin/`                      |
+| AppImage state        | `~/.local/state/pkgferry/appimages/` |
+| Binary state          | `~/.local/state/pkgferry/binaries/`  |
+| Desktop entries       | `~/.local/share/applications/`       |
+| Application icons     | `~/.local/share/icons/`              |
+
+Installation state is stored separately from application files.
+
+Each application has its own JSON state record containing information such as:
 
 - Application ID and display name
 - Installed version
-- Release and asset URLs
 - Installation path
+- Release and asset information
 - SHA-256 hash
-- Checksum and signature information
+- Signature verification information
 - Desktop entry and icon paths
 - Last update time
 
-This information allows pkgferry to detect unchanged installations and manage subsequent updates.
+This state is used for application listing, updates, and complete removal.
 
-## Release discovery
+## Additional Commands
 
-pkgferry retrieves public HTML pages and discovers release information and asset links directly from them.
+| Command                             | Description                       |
+| ----------------------------------- | --------------------------------- |
+| `pkgferry list`                     | List managed applications         |
+| `pkgferry uninstall <backend> <id>` | Remove an installed application   |
+| `pkgferry remove <backend> <id>`    | Alias for uninstall               |
+| `pkgferry version`                  | Display version information       |
+| `pkgferry completion <shell>`       | Generate shell completion scripts |
+| `pkgferry man [directory]`          | Generate manual pages             |
+| `pkgferry --help`                   | Display command help              |
 
-There is no dependency on hosting-provider REST or GraphQL APIs.
-
-Supported release page conventions include:
-
-- GitHub
-- GitLab
-- Codeberg
-- Gitea
-- Forgejo
-- Other public HTML pages containing discoverable AppImage links
-
-Release pages may expose additional download links through same-origin HTML fragments, which pkgferry also checks.
-
-Pages that require authentication or JavaScript execution to expose their assets may not work.
-
-Release tag selection currently uses the release links present on the fetched listing page. It does not paginate through additional release-listing pages.
-
-## Desktop integration
-
-After installation, pkgferry creates a desktop entry under:
-
-```text
-~/.local/share/applications/
-```
-
-When possible, it extracts the application's desktop metadata and icon from the AppImage filesystem using `unsquashfs`.
-
-Icons are installed under the user's local icon theme directory:
-
-```text
-~/.local/share/icons/hicolor/
-```
-
-You can also provide an external icon URL through `APP_ICON_URL`.
-
-When embedded metadata or icons cannot be extracted, pkgferry falls back to a basic desktop launcher.
-
-The AppImage is inspected without executing it during metadata extraction.
-
-## Integrity and signature verification
-
-pkgferry calculates and stores a SHA-256 hash for every installed AppImage.
-
-It can also verify publisher-provided checksums and GPG signatures.
-
-Available script settings:
-
-```bash
-APP_CHECKSUM_URL=""
-APP_SIGNATURE_URL=""
-APP_GPG_KEY_URL=""
-APP_GPG_FINGERPRINT=""
-APP_REQUIRE_SIGNATURE="false"
-```
-
-Leave the URLs empty to allow release-page discovery where supported.
-
-For enforced GPG verification, configure a publisher public key and its expected fingerprint:
-
-```bash
-APP_GPG_KEY_URL="https://example.com/public-key.asc"
-APP_GPG_FINGERPRINT="YOUR_PUBLISHER_FINGERPRINT"
-APP_REQUIRE_SIGNATURE="true"
-```
-
-Signature enforcement requires a pinned fingerprint and a cryptographically valid publisher signature. It also requires `gpg` or `gpg2` to be installed.
-
-A checksum downloaded from the same release page is useful for detecting download corruption or mismatches, but it does not independently establish publisher authenticity.
-
-## Security considerations
-
-- HTTPS is required for remote resources, with protection against HTTPS-to-HTTP downgrade redirects.
-- Downloaded files are validated as AppImages.
-- ELF architecture is checked against the host architecture.
-- Downloads and extracted metadata are subject to size limits.
-- Temporary files are used before replacing an existing installation.
-- Existing installations are preserved when download or validation fails.
-- GPG verification can enforce a pinned publisher fingerprint.
-- Embedded AppImage metadata is inspected without running the application.
-
-The locally stored SHA-256 hash is useful for installation tracking. It is not a substitute for a trusted publisher signature.
-
-## Testing
-
-Run the complete project test script:
-
-```bash
-./test.sh
-```
-
-Or run individual checks:
-
-```bash
-go test ./...
-go test -race ./...
-go vet ./...
-```
-
-The integration test script uses temporary HOME and XDG directories, so it does not modify your real pkgferry configuration or installation state.
-
-Keep the temporary test environment for inspection:
-
-```bash
-KEEP=1 ./test.sh
-```
-
-## Building
-
-The project includes a small build utility:
-
-```bash
-./build.sh go    # Build for the current Linux architecture
-./build.sh test  # Run Go tests
-./build.sh race  # Run tests with the race detector
-./build.sh vet   # Run go vet
-./build.sh cross # Build supported Linux architectures
-./build.sh arch  # Build an Arch Linux package
-./build.sh deb   # Build a Debian package
-./build.sh rpm   # Build an RPM package
-./build.sh man   # Generate manual pages
-./build.sh clean # Remove build artifacts
-```
-
-Cross-build an ARM64 DEB or RPM package:
-
-```bash
-GOARCH=arm64 ./build.sh deb
-GOARCH=arm64 ./build.sh rpm
-```
-
-Cross-compiled binaries are written to `dist/` along with a SHA-256 checksum file.
-
-## Shell completions
-
-Generate completion scripts for your shell:
-
-```bash
-pkgferry completion bash
-pkgferry completion zsh
-pkgferry completion fish
-pkgferry completion powershell
-```
-
-## Future backends
-
-AppImage is the currently implemented application installer backend.
-
-The project is structured to allow additional independent backends in the future, including:
-
-- Static binary installation
-- Native Linux package installation
-
-Each backend can handle its own release discovery, validation, and installation logic.
+Supported completion shells include Bash, Zsh, Fish, and PowerShell.
 
 ## AI Disclosure
 
@@ -469,4 +518,4 @@ This project is NOT vibecoded, but includes AI assisted codes. The AI assisted c
 
 ## License
 
-pkgferry is licensed under the [GNU General Public License v3.0 only](LICENSE).
+[GNU General Public License v3.0 only](LICENSE)

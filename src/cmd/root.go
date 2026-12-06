@@ -17,7 +17,7 @@ func NewRootCommand() *cobra.Command {
 
 	root := &cobra.Command{
 		Use:   "pkgferry",
-		Short: "A lightweight git releases installer for Linux",
+		Short: "A lightweight application installer for Linux",
 		Long: `pkgferry installs and updates applications using independent
 installation backends.
 
@@ -27,8 +27,14 @@ Release information is discovered directly from public HTML pages.
 Examples:
   pkgferry generate appimage ./scripts/example.sh
   pkgferry generate binary ./scripts/example.sh
+
   pkgferry install appimage --help
   pkgferry install binary --help
+
+  pkgferry list
+  pkgferry uninstall appimage ente-auth
+  pkgferry uninstall binary gitfourchette
+
   pkgferry version
   pkgferry completion bash
 `,
@@ -64,6 +70,8 @@ Examples:
 	root.AddCommand(
 		newGenerateCommand(),
 		newInstallCommand(),
+		newListCommand(),
+		newUninstallCommand(),
 		newVersionCommand(),
 		newCompletionCommand(root),
 		newManCommand(root),
