@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -20,7 +21,10 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte
 
 	switch name {
 	case "dpkg-deb":
-		return []byte("example-package\n1.2.3\namd64\n"), nil
+		return fmt.Appendf(nil,
+			"example-package\n1.2.3\n%s\n",
+			expectedPackageArchitecture(FormatDEB, runtime.GOARCH),
+		), nil
 
 	case "dpkg-query":
 		if f.installed {
@@ -63,20 +67,20 @@ func (f *fakeRunner) RunInteractive(_ context.Context, name string, args ...stri
 func testNativeServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
+	assetName := fmt.Sprintf("example_1.2.3_%s.deb", runtime.GOARCH)
+
 	return httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/releases/latest":
-				fmt.Fprint(w, `
+				fmt.Fprintf(w, `
 					<html>
 						<h1>v1.2.3</h1>
-						<a href="/example_1.2.3_amd64.deb">
-							example_1.2.3_amd64.deb
-						</a>
+						<a href="/%s">%s</a>
 					</html>
-				`)
+				`, assetName, assetName)
 
-			case "/example_1.2.3_amd64.deb":
+			case "/" + assetName:
 				_, _ = w.Write([]byte("fake deb archive"))
 
 			default:
