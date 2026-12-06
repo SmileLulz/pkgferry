@@ -11,6 +11,7 @@ func newInstallCommand() *cobra.Command {
 	install.AddCommand(
 		newAppImageInstallCommand(),
 		newBinaryInstallCommand(),
+		newNativeInstallCommand(),
 	)
 
 	return install

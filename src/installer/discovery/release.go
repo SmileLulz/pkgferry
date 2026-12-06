@@ -776,7 +776,7 @@ func ArchitectureScore(value, architecture string) (int, bool) {
 	aliases := map[string][]string{
 		"amd64":   {"amd64", "x86_64", "x64"},
 		"arm64":   {"arm64", "aarch64"},
-		"arm":     {"arm", "armv7", "armhf"},
+		"arm":     {"arm", "armv7", "armhf", "armv7h", "armv7hl"},
 		"386":     {"386", "i386", "i686"},
 		"riscv64": {"riscv64"},
 	}

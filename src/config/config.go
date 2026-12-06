@@ -21,6 +21,7 @@ const (
 type Config struct {
 	AppImage AppImageConfig `toml:"appimage"`
 	Binary   BinaryConfig   `toml:"binary"`
+	Native   NativeConfig   `toml:"native"`
 }
 
 type AppImageConfig struct {
@@ -35,9 +36,14 @@ type BinaryConfig struct {
 	DesktopIntegration  bool   `toml:"desktop_integration"`
 }
 
+type NativeConfig struct {
+	PackageFormat string `toml:"package_format"`
+}
+
 type diskConfig struct {
 	AppImage                 AppImageConfig `toml:"appimage"`
 	Binary                   BinaryConfig   `toml:"binary"`
+	Native                   NativeConfig   `toml:"native"`
 	LegacyAppImageInstallDir string         `toml:"appimage_install_dir"`
 }
 
@@ -52,6 +58,9 @@ func Default() *Config {
 			InstallDir:          "~/.local/bin",
 			InstallDirSubfolder: false,
 			DesktopIntegration:  false,
+		},
+		Native: NativeConfig{
+			PackageFormat: "auto",
 		},
 	}
 }
@@ -92,6 +101,12 @@ func resolve(cfg *Config) error {
 		return err
 	}
 
+	switch cfg.Native.PackageFormat {
+	case "auto", "deb", "rpm", "arch":
+	default:
+		return fmt.Errorf("native.package_format must be one of: auto, deb, rpm, arch")
+	}
+
 	return nil
 }
 
@@ -116,7 +131,11 @@ func Load() (*Config, string, error) {
 		return nil, path, fmt.Errorf("read %s: %w", path, err)
 	}
 
-	disk := diskConfig{AppImage: cfg.AppImage, Binary: cfg.Binary}
+	disk := diskConfig{
+		AppImage: cfg.AppImage,
+		Binary:   cfg.Binary,
+		Native:   cfg.Native,
+	}
 
 	metadata, err := toml.Decode(string(data), &disk)
 	if err != nil {
@@ -130,6 +149,7 @@ func Load() (*Config, string, error) {
 
 	cfg.AppImage = disk.AppImage
 	cfg.Binary = disk.Binary
+	cfg.Native = disk.Native
 
 	unknown := metadata.Undecoded()
 	if len(unknown) > 0 {

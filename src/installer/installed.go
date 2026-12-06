@@ -44,7 +44,7 @@ func ReadInstalledApplications(
 	}
 
 	switch backend {
-	case AppImage, Binary, Native:
+	case AppImage, Binary:
 	default:
 		return nil, fmt.Errorf("unsupported backend %q", backend)
 	}
@@ -58,7 +58,6 @@ func ReadInstalledApplications(
 	if errors.Is(err, os.ErrNotExist) {
 		return []InstalledApplication{}, nil
 	}
-
 	if err != nil {
 		return nil, fmt.Errorf("read %s state directory: %w", backend, err)
 	}
@@ -71,7 +70,6 @@ func ReadInstalledApplications(
 		}
 
 		id := strings.TrimSuffix(entry.Name(), ".json")
-
 		if !installedIDPattern.MatchString(id) {
 			return nil, fmt.Errorf("invalid application state filename %q", entry.Name())
 		}
@@ -82,7 +80,6 @@ func ReadInstalledApplications(
 		if err != nil {
 			return nil, fmt.Errorf("inspect state file %q: %w", statePath, err)
 		}
-
 		if !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("application state %q is not a regular file", statePath)
 		}
@@ -93,13 +90,14 @@ func ReadInstalledApplications(
 		}
 
 		var state installedStateRecord
-
 		if err := json.Unmarshal(data, &state); err != nil {
 			return nil, fmt.Errorf("parse state file %q: %w", statePath, err)
 		}
 
 		if state.ID != id {
-			return nil, fmt.Errorf("application ID mismatch in state file %q: got %q", statePath, state.ID)
+			return nil, fmt.Errorf(
+				"application ID mismatch in state file %q: got %q", statePath, state.ID,
+			)
 		}
 
 		if strings.TrimSpace(state.Name) == "" {

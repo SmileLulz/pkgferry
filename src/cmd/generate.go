@@ -12,6 +12,7 @@ type scriptGenerator func(io.Writer, string, bool) error
 var scriptGenerators = map[string]scriptGenerator{
 	"appimage": generateAppImageScript,
 	"binary":   generateBinaryScript,
+	"native":   generateNativeScript,
 }
 
 func newGenerateCommand() *cobra.Command {
@@ -24,6 +25,7 @@ func newGenerateCommand() *cobra.Command {
 	generate.AddCommand(
 		newAppImageGenerateCommand(),
 		newBinaryGenerateCommand(),
+		newNativeGenerateCommand(),
 	)
 
 	return generate
@@ -37,7 +39,10 @@ func generateInstallerScript(
 ) error {
 	generator, ok := scriptGenerators[backend]
 	if !ok {
-		return fmt.Errorf("unsupported installer backend %q; available backends: appimage, binary", backend)
+		return fmt.Errorf(
+			"unsupported installer backend %q; available backends: appimage, binary, native",
+			backend,
+		)
 	}
 
 	return generator(output, path, force)

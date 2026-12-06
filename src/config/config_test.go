@@ -67,6 +67,10 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Binary.InstallDirSubfolder {
 		t.Error("Binary.InstallDirSubfolder should default to false")
 	}
+
+	if cfg.Native.PackageFormat != "auto" {
+		t.Errorf("Native.PackageFormat = %q, want auto", cfg.Native.PackageFormat)
+	}
 }
 
 func TestEnsureCreatesConfiguration(t *testing.T) {
@@ -92,6 +96,8 @@ func TestEnsureCreatesConfiguration(t *testing.T) {
 		"[appimage]",
 		"install_dir",
 		"install_dir_subfolder",
+		"[native]",
+		"package_format",
 	} {
 		if !strings.Contains(text, expected) {
 			t.Errorf("configuration missing %q", expected)
@@ -151,6 +157,45 @@ func TestLoadLegacyAppImageDirectory(t *testing.T) {
 
 	if cfg.AppImage.InstallDir != want {
 		t.Errorf("InstallDir = %q, want %q", cfg.AppImage.InstallDir, want)
+	}
+}
+
+func TestLoadNativePackageFormat(t *testing.T) {
+	path := setupConfigTest(t)
+
+	writeConfigTest(
+		t,
+		path,
+		`
+[native]
+package_format = "arch"
+`,
+	)
+
+	cfg, _, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Native.PackageFormat != "arch" {
+		t.Errorf("Native.PackageFormat = %q, want arch", cfg.Native.PackageFormat)
+	}
+}
+
+func TestLoadRejectsInvalidNativePackageFormat(t *testing.T) {
+	path := setupConfigTest(t)
+
+	writeConfigTest(
+		t,
+		path,
+		`
+[native]
+package_format = "unsupported"
+`,
+	)
+
+	if _, _, err := Load(); err == nil {
+		t.Fatal("expected invalid native package format error")
 	}
 }
 

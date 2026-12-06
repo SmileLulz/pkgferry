@@ -2,13 +2,19 @@ package cmd
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
 
 	"github.com/spf13/cobra"
 
 	"github.com/SmileLulz/pkgferry/src/installer"
 	"github.com/SmileLulz/pkgferry/src/installer/appimage"
 	staticbinary "github.com/SmileLulz/pkgferry/src/installer/binary"
+	"github.com/SmileLulz/pkgferry/src/installer/native"
 )
+
+var nativePackageNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._-]*$`)
 
 func newUninstallCommand() *cobra.Command {
 	uninstall := &cobra.Command{
@@ -20,6 +26,7 @@ func newUninstallCommand() *cobra.Command {
 	uninstall.AddCommand(
 		newAppImageUninstallCommand(),
 		newBinaryUninstallCommand(),
+		newNativeUninstallCommand(),
 	)
 
 	return uninstall
@@ -77,6 +84,94 @@ func newBinaryUninstallCommand() *cobra.Command {
 			return printUninstallResult(cmd.OutOrStdout(), removed)
 		},
 	}
+}
+
+func newNativeUninstallCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "native <package-name>",
+		Short: "Show how to remove a native package using the system package manager",
+		Long: `Native packages are managed by the distribution's package manager.
+
+pkgferry does not track or uninstall Native packages.
+This command only displays the appropriate package removal command.`,
+		Args: cobra.ExactArgs(1),
+
+		RunE: func(cmd *cobra.Command, args []string) error {
+			packageName := args[0]
+
+			if !nativePackageNamePattern.MatchString(packageName) {
+				return fmt.Errorf("invalid native package name %q", packageName)
+			}
+
+			host, detectErr := native.DetectHost(native.FormatAuto)
+
+			if detectErr != nil {
+				_, err := fmt.Fprintf(
+					cmd.OutOrStdout(),
+					"Native packages are managed by your system package manager.\n"+
+						"pkgferry does not uninstall native packages.\n\n"+
+						"Remove package %q using your distribution's package manager.\n"+
+						"Nothing was removed by pkgferry.\n"+
+						"Package manager detection failed: %v\n",
+					packageName,
+					detectErr,
+				)
+				return err
+			}
+
+			removalCommand, err := nativeRemovalCommand(host, packageName)
+			if err != nil {
+				return err
+			}
+
+			_, err = fmt.Fprintf(
+				cmd.OutOrStdout(),
+				"Native packages are managed by your system package manager.\n"+
+					"pkgferry does not track or uninstall native packages.\n\n"+
+					"To uninstall %q, run:\n\n"+
+					"    %s\n\n",
+				packageName,
+				removalCommand,
+			)
+
+			return err
+		},
+	}
+}
+
+func nativeRemovalCommand(host *native.Host, packageName string) (string, error) {
+	if host == nil {
+		return "", fmt.Errorf("native package manager was not detected")
+	}
+
+	var command string
+
+	switch host.Manager {
+	case "apt":
+		command = "apt purge " + packageName
+	case "dnf", "dnf5", "yum":
+		command = host.Manager + " remove " + packageName
+	case "zypper":
+		command = "zypper remove " + packageName
+	case "pacman":
+		command = "pacman -Rns " + packageName
+	default:
+		return "", fmt.Errorf("unsupported package manager %q", host.Manager)
+	}
+
+	if os.Geteuid() == 0 {
+		return command, nil
+	}
+
+	if _, err := exec.LookPath("sudo"); err == nil {
+		return "sudo " + command, nil
+	}
+
+	if _, err := exec.LookPath("doas"); err == nil {
+		return "doas " + command, nil
+	}
+
+	return command + "  (run as root)", nil
 }
 
 func printUninstallResult(

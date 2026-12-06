@@ -18,22 +18,26 @@ func NewRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "pkgferry",
 		Short: "A lightweight application installer for Linux",
-		Long: `pkgferry installs and updates applications using independent
+		Long: `pkgferry installs and updates applications from public release pages using independent
 installation backends.
 
-It supports AppImage and standalone Linux binary installation.
+It supports AppImage, standalone Linux binary, and native package installation.
 Release information is discovered directly from public HTML pages.
 
 Examples:
   pkgferry generate appimage ./scripts/example.sh
   pkgferry generate binary ./scripts/example.sh
+  pkgferry generate native ./scripts/example.sh
 
   pkgferry install appimage --help
   pkgferry install binary --help
+  pkgferry install native --help
 
   pkgferry list
+
   pkgferry uninstall appimage ente-auth
   pkgferry uninstall binary gitfourchette
+  pkgferry uninstall native example-package
 
   pkgferry version
   pkgferry completion bash
