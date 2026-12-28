@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.0] - 2026-12-29
+
+### Added
+
+- Windows and Android/Termux support
+
+### Changes
+
+- Config and data directories path
+
 ## [0.8.8] - 2026-12-29
 
 ### Changes

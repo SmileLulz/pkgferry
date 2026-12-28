@@ -3,6 +3,7 @@ package binary
 import (
 	"context"
 	"fmt"
+	"runtime"
 
 	desktopintegration "github.com/SmileLulz/pkgferry/internal/installer/desktop"
 )
@@ -13,6 +14,16 @@ func (m *Manager) syncDesktopIntegration(
 	executable string,
 	previous *installState,
 ) (*desktopintegration.Result, error) {
+	if runtime.GOOS != "linux" {
+		if request.DesktopIntegration {
+			return nil, fmt.Errorf(
+				"desktop integration is currently supported only on Linux",
+			)
+		}
+
+		return &desktopintegration.Result{}, nil
+	}
+
 	if !request.DesktopIntegration {
 		if previous != nil {
 			if err := desktopintegration.RemoveManaged(
@@ -20,7 +31,10 @@ func (m *Manager) syncDesktopIntegration(
 				previous.DesktopPath,
 				previous.IconPath,
 			); err != nil {
-				return nil, fmt.Errorf("remove previous desktop integration: %w", err)
+				return nil, fmt.Errorf(
+					"remove previous desktop integration: %w",
+					err,
+				)
 			}
 		}
 
@@ -32,22 +46,28 @@ func (m *Manager) syncDesktopIntegration(
 	if request.IconURL != "" {
 		var err error
 
-		icon, err = desktopintegration.FetchIcon(ctx, m.client, request.IconURL)
+		icon, err = desktopintegration.FetchIcon(
+			ctx,
+			m.client,
+			request.IconURL,
+		)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	result, err := desktopintegration.Install(desktopintegration.Options{
-		ID:         request.ID,
-		Name:       request.Name,
-		Executable: executable,
-		Metadata: desktopintegration.Metadata{
-			Comment:    request.Description,
-			Categories: "Utility;",
+	result, err := desktopintegration.Install(
+		desktopintegration.Options{
+			ID:         request.ID,
+			Name:       request.Name,
+			Executable: executable,
+			Metadata: desktopintegration.Metadata{
+				Comment:    request.Description,
+				Categories: "Utility;",
+			},
+			Icon: icon,
 		},
-		Icon: icon,
-	})
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -58,14 +78,21 @@ func (m *Manager) syncDesktopIntegration(
 			previous.IconPath,
 			result.IconPath,
 		); err != nil {
-			return nil, fmt.Errorf("remove old application icon: %w", err)
+			return nil, fmt.Errorf(
+				"remove old application icon: %w",
+				err,
+			)
 		}
 	}
 
 	return result, nil
 }
 
-func setDesktopState(state *installState, request Request, result *desktopintegration.Result) {
+func setDesktopState(
+	state *installState,
+	request Request,
+	result *desktopintegration.Result,
+) {
 	state.DesktopPath = ""
 	state.IconPath = ""
 	state.IconURL = ""

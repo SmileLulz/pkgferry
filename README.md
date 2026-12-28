@@ -188,12 +188,14 @@ sudo pacman -Rns firefox
 
 Use the suggested command to remove the package through your distribution's package manager.
 
-## 🔸 Configuration file
+## 🔸 Configuration and storage
 
-- Linux: `~/.config/pkgferry/config.toml`
-- macOS: `~/.config/pkgferry/config.toml`
-- Windows: `%APPDATA%\pkgferry\config.toml`
-- Android/Termux: `~/.config/pkgferry/config.toml`
+| Platform | Configuration                                        | Data                                            |
+| -------- | ---------------------------------------------------- | ----------------------------------------------- |
+| Linux    | `~/.config/pkgferry/config.toml`                     | `~/.local/state/pkgferry/`                      |
+| macOS    | `~/Library/Application Support/pkgferry/config.toml` | `~/Library/Application Support/pkgferry/state/` |
+| Windows  | `%APPDATA%\pkgferry\config.toml`                     | `%LOCALAPPDATA%\pkgferry\state\`                |
+| Android  | `~/.config/pkgferry/config.toml`                     | `~/.local/state/pkgferry/`                      |
 
 ## 🔸 Building from source
 

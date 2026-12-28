@@ -14,8 +14,8 @@ import (
 )
 
 func TestInstallAndSkipUnchangedRelease(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("ELF binary installation requires Linux")
+	if err := validateBinaryHost(runtime.GOOS, runtime.GOARCH); err != nil {
+		t.Skipf("unsupported test platform: %v", err)
 	}
 
 	executable, err := os.Executable()
@@ -28,7 +28,12 @@ func TestInstallAndSkipUnchangedRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assetName := "test-linux-" + runtime.GOARCH
+	assetName := "test-" + runtime.GOOS + "-" + runtime.GOARCH
+
+	if runtime.GOOS == "windows" {
+		assetName += ".exe"
+	}
+
 	var downloads atomic.Int32
 
 	server := httptest.NewServer(http.HandlerFunc(
@@ -85,8 +90,13 @@ func TestInstallAndSkipUnchangedRelease(t *testing.T) {
 		t.Fatalf("installed binary missing: %v", err)
 	}
 
-	if info.Mode().Perm()&0o111 == 0 {
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
 		t.Error("installed binary is not executable")
+	}
+
+	if runtime.GOOS == "windows" &&
+		!strings.EqualFold(filepath.Ext(first.Path), ".exe") {
+		t.Errorf("Windows binary should have .exe extension, got %q", first.Path)
 	}
 
 	second, err := manager.Install(context.Background(), request)
@@ -110,8 +120,8 @@ func TestInstallAndSkipUnchangedRelease(t *testing.T) {
 }
 
 func TestValidateBinaryRejectsWrongArchitecture(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("ELF validation requires Linux")
+	if err := validateBinaryHost(runtime.GOOS, runtime.GOARCH); err != nil {
+		t.Skipf("unsupported test platform: %v", err)
 	}
 
 	executable, err := os.Executable()
@@ -120,13 +130,21 @@ func TestValidateBinaryRejectsWrongArchitecture(t *testing.T) {
 	}
 
 	wrongArch := "amd64"
+
 	if runtime.GOARCH == "amd64" {
 		wrongArch = "arm64"
 	}
 
 	err = validateBinary(executable, wrongArch, false)
-	if err == nil || !strings.Contains(err.Error(), "architecture mismatch") {
-		t.Fatalf("expected architecture mismatch, got %v", err)
+
+	if err == nil {
+		t.Fatal("expected binary validation to fail")
+	}
+
+	if !strings.Contains(err.Error(), "architecture") &&
+		!strings.Contains(err.Error(), "unsupported") &&
+		!strings.Contains(err.Error(), "not supported") {
+		t.Fatalf("expected architecture validation error, got %v", err)
 	}
 }
 
@@ -146,8 +164,13 @@ func TestValidateBinaryName(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			err := validateBinaryName(test.name)
+
 			if (err != nil) != test.wantErr {
-				t.Fatalf("validateBinaryName(%q) error = %v", test.name, err)
+				t.Fatalf(
+					"validateBinaryName(%q) error = %v",
+					test.name,
+					err,
+				)
 			}
 		})
 	}

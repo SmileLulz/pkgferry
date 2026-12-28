@@ -3,7 +3,6 @@ package binary
 import (
 	"context"
 	"crypto/sha256"
-	"debug/elf"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -120,18 +119,34 @@ func NewManager(options ManagerOptions) (*Manager, error) {
 
 func safeInstallFolderName(name, id string) string {
 	name = strings.TrimSpace(name)
-	name = strings.NewReplacer("/", "-", "\\", "-").Replace(name)
+
+	name = strings.NewReplacer(
+		"/", "-",
+		"\\", "-",
+		":", "-",
+		"<", "-",
+		">", "-",
+		"\"", "-",
+		"|", "-",
+		"?", "-",
+		"*", "-",
+	).Replace(name)
+
 	name = strings.Map(func(r rune) rune {
 		if r == 0 || r < 0x20 || r == 0x7f {
 			return '-'
 		}
-
 		return r
 	}, name)
+
 	name = strings.Trim(name, " .")
 
 	if name == "" || name == "." || name == ".." {
 		return id
+	}
+
+	if isReservedWindowsName(name) {
+		name = "app-" + name
 	}
 
 	return name
@@ -159,8 +174,16 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		return nil, fmt.Errorf("binary manager is not initialized")
 	}
 
-	if runtime.GOOS != "linux" {
-		return nil, fmt.Errorf("binary installation requires Linux")
+	if err := validateBinaryHost(runtime.GOOS, runtime.GOARCH); err != nil {
+		return nil, err
+	}
+
+	if request.RequireStatic &&
+		runtime.GOOS != "linux" &&
+		runtime.GOOS != "android" {
+		return nil, fmt.Errorf(
+			"static ELF verification is only supported on Linux and Android",
+		)
 	}
 
 	if !appIDPattern.MatchString(request.ID) {
@@ -188,7 +211,8 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		binaryName = request.ID
 	}
 
-	if err := validateBinaryName(binaryName); err != nil {
+	binaryName, err := normalizeBinaryNameForOS(binaryName, runtime.GOOS)
+	if err != nil {
 		return nil, err
 	}
 
@@ -261,10 +285,11 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		return nil, fmt.Errorf("resolve release: %w", err)
 	}
 
-	asset, err := selectBinaryAsset(
+	asset, err := selectBinaryAssetForOS(
 		release.Assets,
 		release.Version,
 		request.AssetPattern,
+		runtime.GOOS,
 		runtime.GOARCH,
 	)
 	if err != nil {
@@ -489,72 +514,6 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 	}, nil
 }
 
-func selectBinaryAsset(
-	assets []discovery.Asset,
-	version string,
-	assetPattern string,
-	architecture string,
-) (discovery.Asset, error) {
-	filtered := make([]discovery.Asset, 0, len(assets))
-
-	for _, asset := range assets {
-		if isNonBinaryAsset(asset.Name) {
-			continue
-		}
-
-		filtered = append(filtered, asset)
-	}
-
-	if assetPattern != "" {
-		var err error
-
-		filtered, err = discovery.FilterAssets(filtered, assetPattern)
-		if err != nil {
-			return discovery.Asset{}, err
-		}
-	}
-
-	if version != "" {
-		var matching []discovery.Asset
-
-		for _, asset := range filtered {
-			if asset.Version == "" || asset.Version == version {
-				matching = append(matching, asset)
-			}
-		}
-
-		if len(matching) > 0 {
-			filtered = matching
-		}
-	}
-
-	if len(filtered) == 0 {
-		return discovery.Asset{}, fmt.Errorf("no standalone binary assets found; use --asset-regex to select an asset")
-	}
-
-	return discovery.SelectArchitecture(filtered, architecture, "binary")
-}
-
-func isNonBinaryAsset(name string) bool {
-	lower := strings.ToLower(name)
-
-	for _, suffix := range []string{
-		".appimage",
-		".tar", ".tar.gz", ".tar.xz", ".tar.zst",
-		".tgz", ".txz", ".zip", ".7z",
-		".deb", ".rpm", ".pkg.tar.zst", ".pkg.tar.xz",
-		".apk", ".dmg", ".msi", ".exe",
-		".sha256", ".sha256sum", ".asc", ".sig", ".gpg",
-		".txt", ".md", ".json", ".yaml", ".yml",
-	} {
-		if strings.HasSuffix(lower, suffix) {
-			return true
-		}
-	}
-
-	return strings.Contains(lower, "source code")
-}
-
 func (m *Manager) verifySignature(
 	ctx context.Context,
 	binaryPath string,
@@ -684,51 +643,14 @@ func (m *Manager) download(
 		return "", "", err
 	}
 
-	if err := os.Chmod(tempPath, 0o755); err != nil {
-		_ = os.Remove(tempPath)
-		return "", "", fmt.Errorf("set binary permissions: %w", err)
-	}
-
-	return tempPath, hex.EncodeToString(hash.Sum(nil)), nil
-}
-
-func validateBinary(path string, expectedArch string, requireStatic bool) error {
-	file, err := elf.Open(path)
-	if err != nil {
-		return fmt.Errorf("downloaded asset is not a valid ELF executable: %w", err)
-	}
-	defer file.Close()
-
-	if file.Type != elf.ET_EXEC && file.Type != elf.ET_DYN {
-		return fmt.Errorf("downloaded ELF is not an executable")
-	}
-
-	expectedMachines := map[string]elf.Machine{
-		"amd64":   elf.EM_X86_64,
-		"arm64":   elf.EM_AARCH64,
-		"arm":     elf.EM_ARM,
-		"386":     elf.EM_386,
-		"riscv64": elf.EM_RISCV,
-	}
-
-	expected, ok := expectedMachines[expectedArch]
-	if !ok {
-		return fmt.Errorf("unsupported host architecture %q", expectedArch)
-	}
-
-	if file.Machine != expected {
-		return fmt.Errorf("binary architecture mismatch: got %s, expected %s", file.Machine, expected)
-	}
-
-	if requireStatic {
-		for _, program := range file.Progs {
-			if program.Type == elf.PT_INTERP {
-				return fmt.Errorf("binary is dynamically linked; a static ELF executable was requested")
-			}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(tempPath, 0o755); err != nil {
+			_ = os.Remove(tempPath)
+			return "", "", fmt.Errorf("set binary permissions: %w", err)
 		}
 	}
 
-	return nil
+	return tempPath, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func fileSHA256(path string) (string, error) {
