@@ -11,6 +11,7 @@ import (
 	"github.com/SmileLulz/pkgferry/internal/installer"
 	"github.com/SmileLulz/pkgferry/internal/installer/appimage"
 	staticbinary "github.com/SmileLulz/pkgferry/internal/installer/binary"
+	"github.com/SmileLulz/pkgferry/internal/installer/bundle"
 	"github.com/SmileLulz/pkgferry/internal/installer/native"
 )
 
@@ -27,6 +28,7 @@ func newUninstallCommand() *cobra.Command {
 		newAppImageUninstallCommand(),
 		newBinaryUninstallCommand(),
 		newNativeUninstallCommand(),
+		newBundleUninstallCommand(),
 	)
 
 	return uninstall
@@ -135,6 +137,35 @@ This command only displays the appropriate package removal command.`,
 			)
 
 			return err
+		},
+	}
+}
+
+func newBundleUninstallCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "bundle <id>",
+		Short: "Uninstall a managed portable application bundle",
+		Args:  cobra.ExactArgs(1),
+
+		RunE: func(cmd *cobra.Command, args []string) error {
+			stateDir, err := pkgferryBackendStateDir("bundles")
+			if err != nil {
+				return fmt.Errorf("resolve bundle state directory: %w", err)
+			}
+
+			manager, err := bundle.NewManager(bundle.ManagerOptions{
+				StateDir: stateDir,
+			})
+			if err != nil {
+				return fmt.Errorf("initialize bundle manager: %w", err)
+			}
+
+			removed, err := manager.Uninstall(args[0])
+			if err != nil {
+				return err
+			}
+
+			return printUninstallResult(cmd.OutOrStdout(), removed)
 		},
 	}
 }

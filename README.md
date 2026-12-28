@@ -19,8 +19,8 @@
 - Select assets based on architecture and configurable matching rules.
 - Verify SHA-256 checksums.
 - Support detached GPG signatures and publisher fingerprint verification.
-- Install and update AppImages, standalone binaries, and native Linux and Termux packages.
-- Optional desktop integration for AppImages and standalone binaries.
+- Install and update AppImages, standalone binaries, and native Linux and Termux packages, and portable bundles/archives.
+- Optional desktop integration for AppImages, binaries, and bundles.
 - List and completely uninstall managed AppImages and binaries.
 - Keep application configuration and installation state separate.
 
@@ -118,6 +118,12 @@ Generate a native package installer script:
 pkgferry generate native ./scripts/example.sh
 ```
 
+Generate a protable bundle/archive installer script:
+
+```bash
+pkgferry generate bundle ./scripts/example.sh
+```
+
 The generated scripts are standalone Bash installers. Edit their configuration properties before running them.
 
 ### Install directly
@@ -128,6 +134,7 @@ You can also install applications without generating a script:
 pkgferry install appimage --help
 pkgferry install binary --help
 pkgferry install native --help
+pkgferry install bundle --help
 ```
 
 Example:
@@ -140,6 +147,9 @@ pkgferry install appimage \
 ```
 
 Native package format is detected automatically from the host distribution by default.
+
+Protable bundle supports `.zip`, `.tar`, `.tar.gz` and `.tgz`. The archive must contain an application compatible with the target operating
+system and architecture. Every bundle requires an explicit entrypoint relative to the archive root.
 
 ### List installed applications
 
@@ -190,12 +200,12 @@ Use the suggested command to remove the package through your distribution's pack
 
 ## 🔸 Configuration and storage
 
-| Platform | Configuration                                        | Data                                            |
-| -------- | ---------------------------------------------------- | ----------------------------------------------- |
-| Linux    | `~/.config/pkgferry/config.toml`                     | `~/.local/state/pkgferry/`                      |
-| macOS    | `~/Library/Application Support/pkgferry/config.toml` | `~/Library/Application Support/pkgferry/state/` |
-| Windows  | `%APPDATA%\pkgferry\config.toml`                     | `%LOCALAPPDATA%\pkgferry\state\`                |
-| Android  | `~/.config/pkgferry/config.toml`                     | `~/.local/state/pkgferry/`                      |
+| Platform | Configuration                                        | Data                                      |
+| -------- | ---------------------------------------------------- | ----------------------------------------- |
+| Linux    | `~/.config/pkgferry/config.toml`                     | `~/.local/state/pkgferry/`                |
+| macOS    | `~/Library/Application Support/pkgferry/config.toml` | `~/Library/Application Support/pkgferry/` |
+| Windows  | `%APPDATA%\pkgferry\config.toml`                     | `%LOCALAPPDATA%\pkgferry\`                |
+| Android  | `~/.config/pkgferry/config.toml`                     | `~/.local/state/pkgferry/`                |
 
 ## 🔸 Building from source
 

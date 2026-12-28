@@ -44,7 +44,7 @@ func ReadInstalledApplications(
 	}
 
 	switch backend {
-	case AppImage, Binary:
+	case AppImage, Binary, Bundle:
 	default:
 		return nil, fmt.Errorf("unsupported backend %q", backend)
 	}

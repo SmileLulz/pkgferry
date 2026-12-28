@@ -341,3 +341,26 @@ func defaultBinaryInstallDirForOS(
 
 	return "~/.local/bin"
 }
+
+// DefaultBundleInstallDir returns the recommended root directory
+// for portable application bundles.
+func DefaultBundleInstallDir() string {
+	if runtime.GOOS == "windows" {
+		localAppData := os.Getenv("LOCALAPPDATA")
+
+		if localAppData == "" {
+			localAppData, _ = os.UserCacheDir()
+		}
+
+		if localAppData != "" && filepath.IsAbs(localAppData) {
+			return filepath.Join(
+				localAppData,
+				"Programs",
+				"pkgferry",
+				"apps",
+			)
+		}
+	}
+
+	return "~/Applications"
+}

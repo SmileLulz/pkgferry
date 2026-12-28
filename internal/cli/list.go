@@ -9,6 +9,7 @@ import (
 	"github.com/SmileLulz/pkgferry/internal/installer"
 	"github.com/SmileLulz/pkgferry/internal/installer/appimage"
 	staticbinary "github.com/SmileLulz/pkgferry/internal/installer/binary"
+	"github.com/SmileLulz/pkgferry/internal/installer/bundle"
 )
 
 func newListCommand() *cobra.Command {
@@ -29,6 +30,11 @@ func newListCommand() *cobra.Command {
 				return fmt.Errorf("resolve binary state directory: %w", err)
 			}
 
+			bundleStateDir, err := pkgferryBackendStateDir("bundles")
+			if err != nil {
+				return fmt.Errorf("resolve bundle state directory: %w", err)
+			}
+
 			appImageManager, err := appimage.NewManager(appimage.ManagerOptions{
 				StateDir: appImageStateDir,
 			})
@@ -43,6 +49,13 @@ func newListCommand() *cobra.Command {
 				return fmt.Errorf("initialize binary manager: %w", err)
 			}
 
+			bundleManager, err := bundle.NewManager(bundle.ManagerOptions{
+				StateDir: bundleStateDir,
+			})
+			if err != nil {
+				return fmt.Errorf("initialize bundle manager: %w", err)
+			}
+
 			appImages, err := appImageManager.List()
 			if err != nil {
 				return fmt.Errorf("list AppImages: %w", err)
@@ -53,15 +66,21 @@ func newListCommand() *cobra.Command {
 				return fmt.Errorf("list binaries: %w", err)
 			}
 
+			bundles, err := bundleManager.List()
+			if err != nil {
+				return fmt.Errorf("list bundles: %w", err)
+			}
+
 			groups := []struct {
 				name string
 				apps []installer.InstalledApplication
 			}{
 				{name: "AppImages", apps: appImages},
 				{name: "Binaries", apps: binaries},
+				{name: "Bundles", apps: bundles},
 			}
 
-			total := len(appImages) + len(binaries)
+			total := len(appImages) + len(binaries) + len(bundles)
 
 			if total == 0 {
 				_, err := fmt.Fprintln(cmd.OutOrStdout(), "No applications installed.")

@@ -1,5 +1,6 @@
 # ToDo
 
-- Add bundle/portable archive installation support
+- Remove legacy AppImage install dir completely
+- Change Windows state folder to inside `state` folder
 
 > Entries are removed on completion or decision change.
