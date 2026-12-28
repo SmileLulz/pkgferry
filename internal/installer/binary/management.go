@@ -86,6 +86,10 @@ func (m *Manager) Uninstall(id string) (*installer.InstalledApplication, error) 
 		}
 	}
 
+	if state.InstallDirSubfolder {
+		removeEmptyInstallSubfolder(installPath, state.Name, id)
+	}
+
 	if err := os.Remove(statePath); err != nil {
 		return nil, fmt.Errorf("remove binary state: %w", err)
 	}
@@ -100,4 +104,20 @@ func (m *Manager) Uninstall(id string) (*installer.InstalledApplication, error) 
 		DesktopPath: state.DesktopPath,
 		IconPath:    state.IconPath,
 	}, nil
+}
+
+func removeEmptyInstallSubfolder(installPath, name, id string) {
+	installDir := filepath.Dir(installPath)
+
+	expectedName := safeInstallFolderName(name, id)
+	if filepath.Base(installDir) != expectedName {
+		return
+	}
+
+	info, err := os.Lstat(installDir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+
+	_ = os.Remove(installDir)
 }

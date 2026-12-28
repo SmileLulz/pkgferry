@@ -1,7 +1,7 @@
 # Changelog
 
-## [0.1.0] - YYYY-MM-DD
+## [0.8.8] - 2026-12-29
 
-### Added
+### Changes
 
-- Initial release.
+- Remove the created subfolder on uninstallation

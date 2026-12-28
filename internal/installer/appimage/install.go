@@ -67,13 +67,14 @@ type Manager struct {
 }
 
 type installState struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	AssetURL    string `json:"asset_url"`
-	AssetName   string `json:"asset_name"`
-	InstallPath string `json:"install_path"`
-	SHA256      string `json:"sha256"`
+	ID                  string `json:"id"`
+	Name                string `json:"name"`
+	Version             string `json:"version"`
+	AssetURL            string `json:"asset_url"`
+	AssetName           string `json:"asset_name"`
+	InstallPath         string `json:"install_path"`
+	InstallDirSubfolder bool   `json:"install_dir_subfolder"`
+	SHA256              string `json:"sha256"`
 
 	ChecksumURL         string `json:"checksum_url,omitempty"`
 	SignatureURL        string `json:"signature_url,omitempty"`
@@ -365,6 +366,7 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		AssetURL:            release.AssetURL,
 		AssetName:           release.AssetName,
 		InstallPath:         destination,
+		InstallDirSubfolder: request.InstallDirSubfolder,
 		SHA256:              digest,
 		ChecksumURL:         checksumURL,
 		SignatureURL:        signatureURL,
