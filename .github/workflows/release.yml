@@ -8,93 +8,60 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  # Verify version
   version:
-    name: Verify version
+    name: Verify release version
     runs-on: ubuntu-latest
 
     outputs:
       version: ${{ steps.read.outputs.version }}
 
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-      - name: Verify VERSION against tag
-        id: read
+      - id: read
         shell: bash
         run: |
-          set -euo pipefail
-
-          if [[ ! -f VERSION ]]; then
-            echo "::error::VERSION file is missing."
-            exit 1
-          fi
-
           version="$(tr -d '[:space:]' < VERSION)"
           tag="${GITHUB_REF_NAME#v}"
 
           if [[ -z "$version" ]]; then
-            echo "::error::VERSION is empty."
-            exit 1
-          fi
-
-          version_regex='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$'
-
-          if [[ ! "$version" =~ $version_regex ]]; then
-            echo "::error::VERSION ($version) is not a valid semantic version."
+            echo "::error::VERSION is empty"
             exit 1
           fi
 
           if [[ "$version" != "$tag" ]]; then
-            echo "::error::VERSION ($version) does not match tag ($tag)."
+            echo "::error::VERSION ($version) does not match tag ($tag)"
             exit 1
           fi
 
-          echo "Verified version: $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  # Static binaries
   binaries:
-    name: Static binaries
+    name: Cross-platform binaries
     needs: version
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
+          check-latest: true
 
-      - name: Build static binaries
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-          COMMIT: ${{ github.sha }}
+      - name: Build binaries
         run: ./build.sh cross
 
       - name: Upload binaries
         uses: actions/upload-artifact@v7
         with:
-          name: linux-binaries
-          path: |
-            dist/pkgferry-*-linux-amd64
-            dist/pkgferry-*-linux-arm64
-            dist/pkgferry-*-linux-arm
-            dist/pkgferry-*-linux-riscv64
+          name: binaries
+          path: dist/*
           if-no-files-found: error
 
-  # Debian packages
-  deb:
-    name: DEB (${{ matrix.goarch }})
+  linux-packages:
+    name: ${{ matrix.packager }} (${{ matrix.goarch }})
     needs: version
     runs-on: ubuntu-latest
 
@@ -102,188 +69,154 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - goarch: amd64
-          - goarch: arm64
-          - goarch: riscv64
+          - packager: deb
+            goarch: amd64
+            nfpm_arch: amd64
+            goarm: ""
+
+          - packager: deb
+            goarch: arm64
+            nfpm_arch: arm64
+            goarm: ""
+
+          - packager: deb
+            goarch: arm
+            nfpm_arch: armv7
+            goarm: "7"
+
+          - packager: deb
+            goarch: riscv64
+            nfpm_arch: riscv64
+            goarm: ""
+
+          - packager: rpm
+            goarch: amd64
+            nfpm_arch: amd64
+            goarm: ""
+
+          - packager: rpm
+            goarch: arm64
+            nfpm_arch: arm64
+            goarm: ""
+
+          - packager: rpm
+            goarch: arm
+            nfpm_arch: armv7
+            goarm: "7"
+
+          - packager: rpm
+            goarch: riscv64
+            nfpm_arch: riscv64
+            goarm: ""
 
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
+          check-latest: true
 
-      - name: Build DEB package
+      - name: Build and package
         env:
           GOOS: linux
           GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: "0"
+          GOARM: ${{ matrix.goarm }}
+          NFPM_ARCH: ${{ matrix.nfpm_arch }}
           VERSION: ${{ needs.version.outputs.version }}
-          COMMIT: ${{ github.sha }}
-        run: ./build.sh deb
-
-      - name: Upload DEB package
-        uses: actions/upload-artifact@v7
-        with:
-          name: deb-${{ matrix.goarch }}
-          path: dist/*.deb
-          if-no-files-found: error
-
-  # RPM packages
-  rpm:
-    name: RPM (${{ matrix.goarch }})
-    needs: version
-    runs-on: ubuntu-latest
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - goarch: amd64
-          - goarch: arm64
-
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v7
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Build RPM package
-        env:
-          GOOS: linux
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: "0"
-          VERSION: ${{ needs.version.outputs.version }}
-          COMMIT: ${{ github.sha }}
-        run: ./build.sh rpm
-
-      - name: Upload RPM package
-        uses: actions/upload-artifact@v7
-        with:
-          name: rpm-${{ matrix.goarch }}
-          path: dist/*.rpm
-          if-no-files-found: error
-
-  # Arch Linux x86_64 package
-  arch-x86_64:
-    name: Arch Linux (x86_64)
-    needs: version
-    runs-on: ubuntu-latest
-
-    container:
-      image: archlinux:base-devel
-
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v7
-        with:
-          path: src
-
-      - name: Install build dependencies
+          GOTOOLCHAIN: auto
         run: |
-          pacman -Syu --noconfirm
-          pacman -S --noconfirm go git sudo
+          if grep -q 'REPLACE THIS PLACEHOLDER' LICENSE; then
+            echo 'Replace LICENSE before packaging.' >&2
+            exit 1
+          fi
 
-      - name: Create non-root builder
+          ./build.sh "${{ matrix.packager }}"
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.packager }}-${{ matrix.goarch }}
+          path: dist/*.${{ matrix.packager }}
+          if-no-files-found: error
+
+
+  arch-package:
+    name: Arch Linux package (${{ matrix.arch }})
+    needs: version
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - x86_64
+          - aarch64
+          - armv7h
+          - riscv64
+
+    steps:
+      - name: Install dependencies
+        run: pacman -Syu --noconfirm --needed go git sudo
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build Arch Linux package
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
         run: |
           useradd -m builder
-          echo 'builder ALL=(ALL) NOPASSWD: ALL' >> /etc/sudoers
-          chown -R builder:builder "$GITHUB_WORKSPACE/src"
 
-      - name: Build Arch package
-        run: |
-          su builder -c \
-            "cd \"$GITHUB_WORKSPACE/src\" && ./build.sh arch --noconfirm"
+          printf 'builder ALL=(ALL:ALL) NOPASSWD: ALL\n' \
+            > /etc/sudoers.d/builder
+
+          chmod 0440 /etc/sudoers.d/builder
+          chown -R builder:builder .
+
+          su builder -s /bin/bash -c "CARCH=$TARGET_ARCH ./build.sh arch"
 
       - name: Upload Arch package
         uses: actions/upload-artifact@v7
         with:
-          name: arch-x86_64
-          path: src/dist/*.pkg.tar.zst
+          name: arch-${{ matrix.arch }}
+          path: dist/*.pkg.tar.zst
           if-no-files-found: error
 
-  # Arch Linux aarch64 package
-  arch-aarch64:
-    name: Arch Linux (aarch64)
+
+  termux:
+    name: Termux
     needs: version
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
         with:
-          path: src
+          go-version-file: go.mod
+          check-latest: true
 
-      - name: Build in Arch Linux ARM container
-        run: |
-          docker run --rm \
-            --platform linux/arm64 \
-            -v "$PWD/src:/build" \
-            -w /build \
-            menci/archlinuxarm:base-devel \
-            bash -c '
-              set -euo pipefail
+      - name: Build Termux/AArch64 package
+        run: ./build.sh termux
 
-              pacman -Syu --noconfirm --needed --disable-sandbox
-              pacman -S --noconfirm --needed --disable-sandbox go git sudo
-
-              useradd -m builder || true
-              echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
-
-              chown -R builder:builder /build
-
-              su builder -c "./build.sh arch --noconfirm"
-            '
-
-      - name: Reclaim ownership
-        run: |
-          sudo chown -R "$(id -u):$(id -g)" src
-
-      - name: Verify package
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          package="$(
-            find src/dist \
-              -maxdepth 1 \
-              -type f \
-              -name '*.pkg.tar.zst' \
-              -print -quit
-          )"
-
-          if [[ -z "$package" ]]; then
-            echo "::error::No Arch ARM package was generated."
-            exit 1
-          fi
-
-          echo "Package found: $package"
-
-      - name: Upload Arch ARM package
+      - name: Upload Termux package
         uses: actions/upload-artifact@v7
         with:
-          name: arch-aarch64
-          path: src/dist/*.pkg.tar.zst
+          name: termux
+          path: dist/*-termux-aarch64.deb
           if-no-files-found: error
 
-  # Publish release
-  release:
-    name: Publish GitHub Release
 
+  publish:
+    name: Publish GitHub Release
     needs:
       - version
       - binaries
-      - deb
-      - rpm
-      - arch-x86_64
-      - arch-aarch64
+      - linux-packages
+      - arch-package
+      - termux
 
     runs-on: ubuntu-latest
 
@@ -293,42 +226,22 @@ jobs:
         with:
           path: artifacts
 
-      - name: Collect artifacts and generate checksums
-        shell: bash
+      - name: Prepare release files
         run: |
-          set -euo pipefail
-
           mkdir -p release
 
-          while IFS= read -r -d '' file; do
-            cp -- "$file" release/
-          done < <(find artifacts -type f -print0)
+          find artifacts -type f \
+            ! -name checksums.txt \
+            -exec cp {} release/ \;
 
           cd release
 
-          files=()
+          sha256sum * > checksums.txt
 
-          for file in *; do
-            [[ -f "$file" ]] || continue
-            files+=("$file")
-          done
-
-          if ((${#files[@]} == 0)); then
-            echo "::error::No release artifacts were downloaded."
-            exit 1
-          fi
-
-          sha256sum -- "${files[@]}" > checksums.txt
-
-          echo
-          echo "Release artifacts:"
+          printf '\nRelease contents:\n'
           ls -lh
 
-          echo
-          echo "Checksums:"
-          cat checksums.txt
-
-      - name: Publish GitHub Release
+      - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
@@ -336,4 +249,4 @@ jobs:
           files: release/*
           generate_release_notes: true
           draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: false

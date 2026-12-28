@@ -7,65 +7,112 @@
 <br>
 
 > [!IMPORTANT]
-> I built this project for my personal usecase. And I'm not taking PRs for now. Please fork it if you want to change something for yourself. _(The project is under [GNU General Public License v3.0 only](LICENSE) license)._
+> I built this project for my personal use case. I am not accepting pull requests for now.
+> Please fork it if you want to change something.
 
 <br>
 
-## Features
+## 🔸 Features
 
-- Generate standalone Bash installer scripts
-- Discover releases from public HTML release pages
-- Select assets based on architecture and configurable matching rules
-- Verify SHA-256 checksums
-- Support detached GPG signatures and publisher fingerprint verification
-- Install and update AppImages and standalone binaries
-- Optional desktop integration for AppImages
-- Install and update native Linux packages
-- List and completely uninstall managed AppImages and binaries
-- Keep application configuration and installation state separate
+- Generate standalone bash installer scripts.
+- Discover releases from public HTML release pages.
+- Select assets based on architecture and configurable matching rules.
+- Verify SHA-256 checksums.
+- Support detached GPG signatures and publisher fingerprint verification.
+- Install and update AppImages, standalone binaries, and native Linux packages.
+- Optional desktop integration for AppImages and standalone binaries.
+- List and completely uninstall managed AppImages and binaries.
+- Keep application configuration and installation state separate.
 
-## Supported Backends
+## 🔸 Installation
 
-| Backend  | Description                                                                   |
-| -------- | ----------------------------------------------------------------------------- |
-| AppImage | Install, update, and remove AppImages. Supports optional desktop integration. |
-| Binary   | Install, update, and remove standalone Linux ELF executables.                 |
-| Native   | Install and update distribution packages through the system package manager.  |
+### Prebuilt binaries
 
-## Installation
-
-Clone the repository and build:
+Linux, macOS and Android examples:
 
 ```bash
-git clone https://github.com/SmileLulz/pkgferry.git
-cd pkgferry
+# Linux example (amd64)
+wget -qO- https://github.com/SmileLulz/pkgferry/releases/latest/download/pkgferry-linux-amd64 | sudo install -m755 - $HOME/.local/bin/pkgferry
 
-go build -o pkgferry .
+# macOS example (amd64)
+wget -qO- https://github.com/SmileLulz/pkgferry/releases/latest/download/pkgferry-darwin-amd64 | sudo install -m755 - $HOME/.local/bin/pkgferry
+
+# Android example (Termux) (arm64)
+wget -qO- https://github.com/SmileLulz/pkgferry/releases/latest/download/pkgferry-android-arm64 | install -m755 /dev/stdin "$HOME/.local/bin/pkgferry"
 ```
 
-Move the resulting executable somewhere in your `PATH`, for example:
+Windows example (powershell) (amd64):
 
+```powershell
+Invoke-WebRequest -Uri "https://github.com/SmileLulz/pkgferry/releases/latest/download/pkgferry-windows-amd64.exe" -OutFile "$env:TEMP\pkgferry.exe" -UseBasicParsing; Move-Item -Force "$env:TEMP\pkgferry.exe" "$env:LOCALAPPDATA\Programs\pkgferry.exe"
+```
+
+### Native packages
+
+> Replace `X.X.X` with the latest version numbers.
+
+Arch Linux (x86_64):
 ```bash
-install -Dm755 pkgferry ~/.local/bin/pkgferry
+# Download
+wget -P /tmp https://github.com/SmileLulz/pkgferry/releases/download/vX.X.X/pkgferry-X.X.X-1-x86_64.pkg.tar.zst
+# Install
+sudo pacman -U /tmp/pkgferry-X.X.X-1-x86_64.pkg.tar.zst
 ```
 
-## Usage
+Debian (amd64):
+```bash
+# Download
+wget -P /tmp https://github.com/SmileLulz/pkgferry/releases/download/vX.X.X/pkgferry_X.X.X-1_amd64.deb
+# Install
+sudo apt install /tmp/pkgferry_X.X.X-1_amd64.deb
+```
+
+Fedora (x86_64):
+```bash
+# Download
+wget -P /tmp https://github.com/SmileLulz/pkgferry/releases/download/vX.X.X/pkgferry-X.X.X-1.x86_64.rpm
+# Install
+sudo dnf install /tmp/pkgferry-X.X.X-1.x86_64.rpm
+```
+
+Termux (arm64):
+```bash
+# Download
+wget -P $TMPDIR https://github.com/SmileLulz/pkgferry/releases/download/vX.X.X/pkgferry-X.X.X-termux-aarch64.deb
+# Install
+pkg install $TMPDIR/pkgferry-X.X.X-termux-aarch64.deb
+```
+
+## 🔸 Commands
+
+| Option            | Description                                                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `gen`, `generate` | Generate application installer scripts                                                                                           |
+| `install`         | Install or update an application using a selected backend                                                                        |
+| `list`            | List applications currently installed; by pkgferry                                                                               |
+| `uninstall`       | Completely uninstall an application managed by pkgferry (excluding native packages, those are managed by system package manager) |
+| `man`             | Generate Unix manual pages                                                                                                       |
+| `completion`      | Generate shell completion scripts                                                                                                |
+| `-h`, `--help`    | Show help message                                                                                                                |
+| `-v`, `--version` | Show version information                                                                                                         |
+
+## 🔸 How to use?
 
 ### Generate installer scripts
 
-Generate a script for an AppImage:
+Generate an AppImage installer script:
 
 ```bash
 pkgferry generate appimage ./scripts/example.sh
 ```
 
-Generate a script for a standalone binary:
+Generate a standalone binary installer script:
 
 ```bash
 pkgferry generate binary ./scripts/example.sh
 ```
 
-Generate a script for a native package:
+Generate a native package installer script:
 
 ```bash
 pkgferry generate native ./scripts/example.sh
@@ -87,15 +134,6 @@ Example:
 
 ```bash
 pkgferry install appimage \
-    --id example \
-    --name "Example Application" \
-    --release-url "https://github.com/OWNER/REPOSITORY/releases/latest"
-```
-
-Native installation example:
-
-```bash
-pkgferry install native \
     --id example \
     --name "Example Application" \
     --release-url "https://github.com/OWNER/REPOSITORY/releases/latest"
@@ -150,171 +188,107 @@ sudo pacman -Rns firefox
 
 Use the suggested command to remove the package through your distribution's package manager.
 
-## Configuration
+## 🔸 Configuration file
 
-Configuration is stored at:
+- Linux: `~/.config/pkgferry/config.toml`
+- macOS: `~/.config/pkgferry/config.toml`
+- Windows: `%APPDATA%\pkgferry\config.toml`
+- Android/Termux: `~/.config/pkgferry/config.toml`
 
-```
-~/.config/pkgferry/config.toml
-```
+## 🔸 Building from source
 
-Default configuration:
+### Requirements
 
-```toml
-[appimage]
-install_dir = "~/Applications"
-install_dir_subfolder = true
-desktop_integration = false
+- Go 1.27 or newer
+- Git (for build metadata)
+- Bash for the development scripts
 
-[binary]
-install_dir = "~/.local/bin"
-install_dir_subfolder = false
-desktop_integration = false
+### Building
 
-[native]
-package_format = "auto"
-```
-
-### Configuration properties
-
-| Property                         | Description                                            | Default          |
-| -------------------------------- | ------------------------------------------------------ | ---------------- |
-| `appimage.install_dir`           | AppImage installation directory                        | `~/Applications` |
-| `appimage.install_dir_subfolder` | Create a separate directory for each application       | `true`           |
-| `appimage.desktop_integration`   | Enable desktop launcher and icon integration           | `false`          |
-| `binary.install_dir`             | Binary installation directory                          | `~/.local/bin`   |
-| `binary.install_dir_subfolder`   | Create a separate directory for each application       | `false`          |
-| `binary.desktop_integration`     | Desktop integration setting                            | `false`          |
-| `native.package_format`          | Native package format: `auto`, `deb`, `rpm`, or `arch` | `auto`           |
-
-## Generated script configuration
-
-Generated scripts contain application-specific properties that can be edited independently.
-
-Common properties include:
-
-| Property                | Description                                     |
-| ----------------------- | ----------------------------------------------- |
-| `APP_ID`                | Unique application identifier                   |
-| `APP_NAME`              | Application display name                        |
-| `APP_DESCRIPTION`       | Application description                         |
-| `RELEASE_URL`           | Public release page URL                         |
-| `APP_ASSET_REGEX`       | Regular expression for selecting release assets |
-| `APP_VERSION_REGEX`     | Optional version matching rule                  |
-| `APP_CHECKSUM_URL`      | Publisher checksum file URL                     |
-| `APP_SIGNATURE_URL`     | Detached signature URL                          |
-| `APP_GPG_KEY_URL`       | Publisher public key URL                        |
-| `APP_GPG_FINGERPRINT`   | Expected publisher fingerprint                  |
-| `APP_REQUIRE_SIGNATURE` | Require successful signature verification       |
-
-### AppImage-specific properties
-
-| Property                    | Description                        | Default         |
-| --------------------------- | ---------------------------------- | --------------- |
-| `APP_INSTALL_DIR`           | Installation directory override    | Empty           |
-| `APP_INSTALL_DIR_SUBFOLDER` | Create an application subdirectory | Inherits config |
-| `APP_DESKTOP_INTEGRATION`   | Enable desktop launcher creation   | Inherits config |
-| `APP_DESKTOP_NAME`          | Desktop launcher name              | Empty           |
-| `APP_DESKTOP_COMMENT`       | Desktop entry description          | Empty           |
-| `APP_ICON_URL`              | Application icon URL               | Empty           |
-
-### Binary-specific properties
-
-| Property                    | Description                            |
-| --------------------------- | -------------------------------------- |
-| `APP_INSTALL_DIR`           | Installation directory override        |
-| `APP_INSTALL_DIR_SUBFOLDER` | Create an application subdirectory     |
-| `APP_BINARY_NAME`           | Installed executable name              |
-| `APP_REQUIRE_STATIC`        | Require a statically linked executable |
-
-### Native-specific properties
-
-| Property             | Description                                 |
-| -------------------- | ------------------------------------------- |
-| `APP_PACKAGE_FORMAT` | Override automatic package format detection |
-
-Native packages are installed through the detected system package manager. They are not registered in pkgferry's application state, and their desktop entries and icons are provided by the packages themselves.
-
-## Installation locations and state
-
-pkgferry keeps its configuration, application data, and state in XDG directories.
-
-| Purpose           | Location                   |
-| ----------------- | -------------------------- |
-| Configuration     | `~/.config/pkgferry/`      |
-| Application data  | `~/.local/share/pkgferry/` |
-| Application state | `~/.local/state/pkgferry/` |
-
-Managed AppImage and Binary installations have individual state records. These records allow pkgferry to identify installed applications, check their versions, and remove their managed files.
-
-Native packages do not use pkgferry state records.
-
-## Native package support
-
-Native packages are installed through the distribution's package manager.
-
-| Distribution family        | Format | Package manager |
-| -------------------------- | ------ | --------------- |
-| Debian/Ubuntu              | DEB    | APT             |
-| Fedora/RHEL                | RPM    | DNF             |
-| openSUSE                   | RPM    | Zypper          |
-| Arch Linux/CachyOS/Manjaro | Arch   | Pacman          |
-
-Native installation requires administrative privileges.
-
-The system package manager handles dependency resolution, package registration, installation scripts, and package-owned files.
-
-pkgferry does not maintain a separate Native package registry, list Native packages, or uninstall them. Use your distribution's package manager for removal.
-
-## Security
-
-pkgferry supports checksum and detached GPG signature verification.
-
-A SHA-256 checksum helps detect accidental corruption or changes, but a checksum downloaded from the same release page is not independent proof of publisher authenticity.
-
-For stronger verification, use a trusted publisher key and pin its expected GPG fingerprint.
-
-Native packages can execute maintainer scripts with administrative privileges. Only install packages from publishers and release sources you trust.
-
-## Requirements
-
-- Linux
-- Go for building from source
-- Bash for generated installer scripts
-- `curl` or the supported download mechanism used by the installer
-- Appropriate system package manager for Native installations
-- Administrative privileges for Native package installation
-
-## Development
-
-Run the test suite:
+Clone the repository:
 
 ```bash
-go test ./...
+git clone https://github.com/SmileLulz/pkgferry.git
+cd pkgferry
 ```
 
-Run static analysis:
+#### Linux:
 
 ```bash
-go vet ./...
-```
+# Build the static binary for your current system
+./build.sh go
 
-Format the source:
+# Run pkgferry
+./pkgferry --help
 
-```bash
-gofmt -w src/
-```
-
-Run a full smoke test:
-
-```bash
+# Run the tests
 ./test.sh
+
+# Build static binary for other systems
+./build.sh windows # linux, windows, darwin, android, termux
+
+# Build native Linux packages
+./build.sh arch # arch, deb, rpm
+
+# Build static binaries for all supported systems
+./build.sh cross
 ```
 
-## AI Disclosure
+### Windows
 
-This project is NOT vibecoded, but includes AI assisted codes. The AI assisted codes are properly reviewed, modified, and tested by me.
+```cmd
+build.bat go
+pkgferry.exe --help
+test.bat
+```
 
-## License
+#### Android and Termux:
 
-[GNU General Public License v3.0 only](LICENSE)
+```bash
+# Build Android ARM64 binary
+./build.sh android
+
+# Build native Termux package
+./build.sh termux
+
+# Build all supported platforms
+./build.sh cross
+```
+
+The minimum Android version is 7.0 (API 24).
+
+### Development info
+
+Useful development commands:
+
+| Command              | Description                           |
+| -------------------- | ------------------------------------- |
+| `./build.sh go`      | Build for the current platform        |
+| `./build.sh test`    | Run formatting checks, vet, and tests |
+| `./build.sh cross`   | Cross-compile all configured targets  |
+| `./build.sh linux`   | Build Linux targets                   |
+| `./build.sh darwin`  | Build macOS targets                   |
+| `./build.sh windows` | Build Windows targets                 |
+| `./build.sh arch`    | Build an Arch Linux package           |
+| `./build.sh deb`     | Build a Debian package                |
+| `./build.sh rpm`     | Build an RPM package                  |
+| `./build.sh android` | Build Android binaries                |
+| `./build.sh termux`  | Build Termux packages                 |
+| `./clean.sh`         | Remove generated build artifacts      |
+
+The cross-compilation matrix includes:
+
+| Platform | Architectures                |
+| -------- | ---------------------------- |
+| Linux    | amd64, arm64, armv7, riscv64 |
+| macOS    | amd64, arm64                 |
+| Windows  | amd64, arm64                 |
+| Android  | arm64                        |
+
+## 🔸 AI Disclosure
+
+This project is NOT vibecoded, but includes AI assisted codes, that are properly reviewed, modified, and tested by me.
+
+## 🔸 License
+
+[GNU General Public License v3.0 only.](LICENSE)

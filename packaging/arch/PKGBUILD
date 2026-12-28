@@ -22,9 +22,6 @@ arch=(
 makedepends=('go' 'git')
 depends=()
 optdepends=(
-    'bash-completion: Bash completion'
-    'zsh: Zsh completion'
-    'fish: Fish completion'
     'squashfs-tools: AppImage metadata and icon extraction'
     'gnupg: OpenPGP signature verification'
 )
@@ -55,7 +52,7 @@ prepare() {
             ;;
     esac
 
-    for item in VERSION go.mod go.sum src README.md LICENSE; do
+    for item in VERSION go.mod go.sum cmd internal README.md LICENSE; do
         if [[ ! -e "$_project_root/$item" ]]; then
             printf 'Error: required project file missing: %s\n' "$item" >&2
             return 1
@@ -65,7 +62,7 @@ prepare() {
     rm -rf -- "$build_root"
     mkdir -p "$build_root"
 
-    for item in VERSION go.mod go.sum src README.md LICENSE; do
+    for item in VERSION go.mod go.sum cmd internal README.md LICENSE; do
         cp -a "$_project_root/$item" "$build_root/"
     done
 
@@ -125,9 +122,9 @@ build() {
     module="$(go list -m)"
 
     ldflags="-s -w"
-    ldflags+=" -X ${module}/src/cmd.Version=${_upstream_version}"
-    ldflags+=" -X ${module}/src/cmd.Commit=${commit}"
-    ldflags+=" -X ${module}/src/cmd.BuildDate=${build_date}"
+    ldflags+=" -X ${module}/internal/cli.Version=${_upstream_version}"
+    ldflags+=" -X ${module}/internal/cli.Commit=${commit}"
+    ldflags+=" -X ${module}/internal/cli.BuildDate=${build_date}"
 
     echo "Building pkgferry ${_upstream_version}..."
 
@@ -136,7 +133,7 @@ build() {
         -buildvcs=false \
         -ldflags "$ldflags" \
         -o pkgferry \
-        ./src
+        ./cmd/pkgferry
 
     local package_home
 
@@ -149,12 +146,6 @@ build() {
 
         mkdir -p man
         ./pkgferry man man >/dev/null
-
-        mkdir -p completions
-
-        ./pkgferry completion bash > completions/pkgferry.bash
-        ./pkgferry completion zsh > completions/_pkgferry
-        ./pkgferry completion fish > completions/pkgferry.fish
     ); then
         rm -rf -- "$package_home"
         return 1
@@ -179,18 +170,6 @@ package() {
     if compgen -G "man/*.1" >/dev/null; then
         install -Dm644 -t "$pkgdir/usr/share/man/man1" man/*.1
     fi
-
-    install -Dm644 \
-        completions/pkgferry.bash \
-        "$pkgdir/usr/share/bash-completion/completions/pkgferry"
-
-    install -Dm644 \
-        completions/_pkgferry \
-        "$pkgdir/usr/share/zsh/site-functions/_pkgferry"
-
-    install -Dm644 \
-        completions/pkgferry.fish \
-        "$pkgdir/usr/share/fish/vendor_completions.d/pkgferry.fish"
 
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 

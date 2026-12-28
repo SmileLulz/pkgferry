@@ -1,61 +1,48 @@
-# Build outputs
-/bin/
+# Binaries
+/pkgferry
+/pkgferry.exe
+*.test
+
+# Build output
 /build/
 /dist/
-/out/
-/release/
-/pkgferry
-
-# Go artifacts
-*.test
+/man/
 *.out
-*.prof
-*.coverprofile
 coverage.out
 coverage.html
-coverage/
 
-# Go dependencies
+# Go
 /vendor/
-/.cache/
 
-# Arch Linux build directories
+# Arch package artifacts
 /packaging/arch/src/
 /packaging/arch/pkg/
+/packaging/arch/*.pkg.tar*
+/packaging/arch/*.sig
 
-# Native packages
+# Linux packages and archives
 *.deb
 *.rpm
-*.pkg.tar
-*.pkg.tar.*
-*.src.tar.*
-*.sig
-
-# Archives
 *.tar.gz
-*.tar.xz
 *.zip
-*.tgz
+*.zst
 
-# Generated manual pages
-/man/
-
-# Environment
+# Local configuration and secrets
 .env
 .env.*
 !.env.example
+*.local.yaml
+*.local.yml
 
-# Editors
+# Editor files
 .idea/
 .vscode/
 *.swp
 *.swo
-*~
 
-# Operating systems
+# OS files
 .DS_Store
 Thumbs.db
 
-# Logs and temporary files
-*.tmp
+# Logs
 *.log

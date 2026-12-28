@@ -1,24 +1,30 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-cd "$ROOT"
 
-echo "Removing pkgferry build and packaging artifacts..."
+printf 'Removing generated build artifacts...\n'
 
-rm -rf \
-    ./dist \
-    ./man \
-    ./build \
-    ./coverage \
-    ./packaging/arch/src \
-    ./packaging/arch/pkg
+rm -rf -- \
+    "$ROOT/build" \
+    "$ROOT/dist" \
+    "$ROOT/man" \
+    "$ROOT/packaging/arch/src" \
+    "$ROOT/packaging/arch/pkg"
 
-rm -fv \
-    ./pkgferry \
-    ./coverage.out \
-    ./coverage.html \
-    ./packaging/arch/*.pkg.tar.zst \
-    ./packaging/arch/*.src.tar.*
+rm -f -- \
+    "$ROOT/pkgferry" \
+    "$ROOT/pkgferry.exe"
 
-echo "Done."
+shopt -s nullglob
+
+arch_artifacts=(
+    "$ROOT"/packaging/arch/*.pkg.tar*
+    "$ROOT"/packaging/arch/*.sig
+)
+
+if ((${#arch_artifacts[@]})); then
+    rm -f -- "${arch_artifacts[@]}"
+fi
+
+printf 'Clean-up complete!\n'

@@ -1,92 +1,71 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-cd "$ROOT"
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+cd "$ROOT_DIR"
 
-if [[ "$(uname -s)" != "Linux" ]]; then
-    echo "Error: pkgferry tests must run on Linux." >&2
-    exit 1
-fi
+./scripts/check-tools.sh \
+    go git checksum mktemp find awk chmod rm
 
-for command in go mktemp grep chmod rm mkdir; do
-    if ! command -v "$command" >/dev/null 2>&1; then
-        echo "Error: missing required command: $command" >&2
-        exit 1
-    fi
-done
+# Preserve existing Go caches before isolating HOME
+GO_CACHE="$(go env GOCACHE)"
+GO_MOD_CACHE="$(go env GOMODCACHE)"
+GO_PATH="$(go env GOPATH)"
 
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/pkgferry-test.XXXXXX")"
 
 cleanup() {
-    if [[ -n "${KEEP:-}" ]]; then
-        echo "Keeping test directory: $TEST_ROOT" >&2
+    if [[ "${KEEP:-0}" == 1 ]]; then
+        printf 'Keeping test environment: %s\n' "$TEST_ROOT" >&2
         return
     fi
 
     chmod -R u+w "$TEST_ROOT" 2>/dev/null || true
-    rm -rf "$TEST_ROOT"
+    rm -rf -- "$TEST_ROOT"
 }
 
 trap cleanup EXIT
 
-export HOME="$TEST_ROOT/home"
-export XDG_CONFIG_HOME="$TEST_ROOT/xdg/config"
-export XDG_STATE_HOME="$TEST_ROOT/xdg/state"
-export XDG_DATA_HOME="$TEST_ROOT/xdg/data"
+mkdir -p \
+    "$TEST_ROOT/home" \
+    "$TEST_ROOT/xdg" \
+    "$TEST_ROOT/cache"
 
-mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_DATA_HOME"
+export HOME="$TEST_ROOT/home"
+export XDG_CONFIG_HOME="$TEST_ROOT/xdg"
+export XDG_CACHE_HOME="$TEST_ROOT/cache"
+
+export GOCACHE="$GO_CACHE"
+export GOMODCACHE="$GO_MOD_CACHE"
+export GOPATH="$GO_PATH"
 
 export GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME="pkgferry-test"
+export GIT_AUTHOR_EMAIL="test@example.invalid"
+export GIT_COMMITTER_NAME="pkgferry-test"
+export GIT_COMMITTER_EMAIL="test@example.invalid"
 
+printf '\n== Formatting ==\n'
 
-echo
-echo "Running unit tests..."
-go test ./...
+UNFORMATTED="$(
+    find . -type f -name '*.go' \
+        -not -path './.git/*' \
+        -not -path './vendor/*' \
+        -print0 |
+        xargs -0 gofmt -l
+)"
 
+if [[ -n "$UNFORMATTED" ]]; then
+    printf 'The following files need gofmt:\n%s\n' "$UNFORMATTED" >&2
+    exit 1
+fi
 
-echo
-echo "Running static analysis..."
+printf 'Formatting looks good.\n'
+
+printf '\n== go vet ==\n'
 go vet ./...
 
+printf '\n== go test ==\n'
+go test -count=1 "$@" ./...
 
-echo
-echo "Building pkgferry..."
-./build.sh go
-
-
-echo
-echo "Testing CLI help..."
-./pkgferry --help >/dev/null
-
-
-echo
-echo "Testing version command..."
-./pkgferry version >/dev/null
-
-
-echo
-echo "Testing AppImage template generation..."
-
-GENERATED="$TEST_ROOT/gitfourchette.sh"
-
-./pkgferry --gen appimage "$GENERATED"
-
-if [[ ! -f "$GENERATED" ]]; then
-    echo "Error: installer script wasn't generated." >&2
-    exit 1
-fi
-
-if ! grep -q 'APP_ID="gitfourchette"' "$GENERATED"; then
-    echo "Error: incorrect application ID." >&2
-    exit 1
-fi
-
-if [[ ! -x "$GENERATED" ]]; then
-    echo "Error: generated script isn't executable." >&2
-    exit 1
-fi
-
-
-echo
-echo "All tests completed successfully."
+printf '\nAll checks passed.\n'

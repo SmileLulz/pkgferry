@@ -1,82 +1,87 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT"
 
-if [[ "$(uname -s)" != "Linux" ]]; then
-    echo "Error: pkgferry cross-builds must run on Linux." >&2
-    exit 1
-fi
+./scripts/check-tools.sh go
 
-VERSION="${VERSION:-$(tr -d '[:space:]' < VERSION)}"
-COMMIT="${COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)}"
-BUILD_DATE="${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+APP_NAME="pkgferry"
+MAIN_PACKAGE="./cmd/pkgferry"
+
+VERSION="$(tr -d '[:space:]' < VERSION)"
+COMMIT="$(git rev-parse --short=12 HEAD 2>/dev/null || printf 'unknown')"
+BUILD_DATE="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
 OUTDIR="${1:-dist}"
 
 if [[ -z "$VERSION" ]]; then
-    echo "Error: VERSION must not be empty." >&2
+    printf 'Error: VERSION is empty.\n' >&2
     exit 1
 fi
 
-MODULE="$(go list -m)"
-
-LDFLAGS="-s -w"
-LDFLAGS+=" -X ${MODULE}/src/cmd.Version=${VERSION}"
-LDFLAGS+=" -X ${MODULE}/src/cmd.Commit=${COMMIT}"
-LDFLAGS+=" -X ${MODULE}/src/cmd.BuildDate=${BUILD_DATE}"
-
-mkdir -p "$OUTDIR"
+LD_FLAGS="-s -w -X github.com/SmileLulz/pkgferry/internal/cli.Version=$VERSION -X github.com/SmileLulz/pkgferry/internal/cli.Commit=$COMMIT -X github.com/SmileLulz/pkgferry/internal/cli.BuildDate=$BUILD_DATE"
 
 TARGETS=(
     "linux/amd64"
     "linux/arm64"
     "linux/arm"
     "linux/riscv64"
+    "darwin/amd64"
+    "darwin/arm64"
+    "windows/amd64"
+    "windows/arm64"
+    "android/arm64"
 )
 
+mkdir -p "$OUTDIR"
+
 for target in "${TARGETS[@]}"; do
-    os="${target%/*}"
-    arch="${target#*/}"
+    OS="${target%/*}"
+    ARCH="${target#*/}"
 
-    bin="$OUTDIR/pkgferry-$VERSION-$os-$arch"
+    OUTPUT="$OUTDIR/$APP_NAME-$OS-$ARCH"
 
-    echo
-    echo "Building $os/$arch -> $bin"
+    [[ "$OS" == windows ]] && OUTPUT+=".exe"
 
-    env_args=(
+    printf 'Building %s/%s -> %s\n' "$OS" "$ARCH" "$OUTPUT"
+
+    ENV_ARGS=(
         "CGO_ENABLED=0"
-        "GOOS=$os"
-        "GOARCH=$arch"
+        "GOOS=$OS"
+        "GOARCH=$ARCH"
     )
 
-    [[ "$arch" == "arm" ]] && env_args+=("GOARM=7")
+    [[ "$ARCH" == arm ]] && ENV_ARGS+=("GOARM=7")
 
-    env "${env_args[@]}" go build \
+    env "${ENV_ARGS[@]}" go build \
         -trimpath \
         -buildvcs=false \
-        -ldflags "$LDFLAGS" \
-        -o "$bin" \
-        ./src
+        -ldflags "$LD_FLAGS" \
+        -o "$OUTPUT" \
+        "$MAIN_PACKAGE"
 done
 
-files=()
+(
+    cd "$OUTDIR"
 
-for file in "$OUTDIR"/*; do
-    [[ -f "$file" ]] || continue
-    [[ "$(basename "$file")" == "checksums.txt" ]] && continue
+    rm -f checksums.txt
+    shopt -s nullglob
 
-    files+=("$(basename "$file")")
-done
+    files=()
+    for file in *; do
+        [[ -f "$file" ]] && files+=("$file")
+    done
 
-if ((${#files[@]} > 0)); then
-    (
-        cd "$OUTDIR"
-        sha256sum -- "${files[@]}" > checksums.txt
-    )
-fi
+    if ((${#files[@]})); then
+        if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${files[@]}" > checksums.txt
+        elif command -v shasum >/dev/null 2>&1; then
+            shasum -a 256 "${files[@]}" > checksums.txt
+        else
+            printf 'Warning: no SHA-256 utility available.\n' >&2
+        fi
+    fi
+)
 
-echo
-echo "All Linux builds completed."
-echo "Output: $OUTDIR/"
+printf 'Builds and checksums written to %s/\n' "$OUTDIR"

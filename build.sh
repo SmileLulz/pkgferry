@@ -1,114 +1,296 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$ROOT"
 
-if [[ "$(uname -s)" != "Linux" ]]; then
-    echo "Error: pkgferry builds are Linux-only." >&2
-    exit 1
-fi
+APP_NAME="pkgferry"
+MAIN_PACKAGE="./cmd/pkgferry"
 
-VERSION="${VERSION:-$(tr -d '[:space:]' < VERSION)}"
-COMMIT="${COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)}"
-BUILD_DATE="${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+VERSION="$(tr -d '[:space:]' < VERSION)"
+COMMIT="$(git rev-parse --short=12 HEAD 2>/dev/null || printf 'unknown')"
+BUILD_DATE="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
 if [[ -z "$VERSION" ]]; then
-    echo "Error: VERSION must not be empty." >&2
+    printf 'Error: VERSION is empty.\n' >&2
     exit 1
 fi
 
-MODULE="$(go list -m)"
-
-LDFLAGS="-s -w"
-LDFLAGS+=" -X ${MODULE}/src/cmd.Version=${VERSION}"
-LDFLAGS+=" -X ${MODULE}/src/cmd.Commit=${COMMIT}"
-LDFLAGS+=" -X ${MODULE}/src/cmd.BuildDate=${BUILD_DATE}"
-
-NFPM_VERSION="v2.49.0"
-
-
-# Helpers
+LD_FLAGS="-s -w -X github.com/SmileLulz/pkgferry/internal/cli.Version=$VERSION -X github.com/SmileLulz/pkgferry/internal/cli.Commit=$COMMIT -X github.com/SmileLulz/pkgferry/internal/cli.BuildDate=$BUILD_DATE"
 
 usage() {
-    cat <<EOF
-pkgferry build utility
+    cat <<'USAGE'
+pkgferry build system
 
 Usage:
-    ./build.sh <command> [arguments...]
+  ./build.sh <command> [arguments]
 
 Commands:
-    go              Build for a Linux architecture
-    test            Run Go unit tests
-    race            Run tests with the race detector
-    vet             Run go vet
-    cross           Cross-compile supported Linux architectures
-    arch            Build an Arch Linux package
-    deb             Build a Debian package
-    rpm             Build an RPM package
-    man             Generate Unix manual pages
-    clean           Remove build artifacts
+  go       Build for the current OS/architecture
+  test     Run formatting checks, go vet and go test
+  cross    Build all supported targets into ./dist
+  linux    Build Linux binaries only
+  darwin   Build macOS binaries only
+  windows  Build Windows binaries only
+  arch     Build an Arch Linux package (requires makepkg)
+  deb      Build a Debian/Ubuntu package
+  rpm      Build a Fedora/RHEL package
+  android  Build Android/ARM64 binary
+  termux   Build Termux/AArch64 package
+
+Other scripts:
+  ./clean.sh
+  ./test.sh
 
 Examples:
-    ./build.sh go
-    ./build.sh test
-    ./build.sh race
-    ./build.sh vet
-    ./build.sh cross
-
-    ./build.sh arch
-    ./build.sh deb
-    ./build.sh rpm
-
-Cross-architecture packages:
-
-    GOARCH=arm64 ./build.sh deb
-    GOARCH=riscv64 ./build.sh deb
-    GOARCH=arm64 ./build.sh rpm
-
-EOF
+  ./build.sh go
+  ./build.sh cross
+  ./build.sh linux ./build/linux
+USAGE
 }
 
-require_command() {
-    if ! command -v "$1" >/dev/null 2>&1; then
-        echo "Error: required command not found: $1" >&2
+require_license() {
+    if [[ ! -s LICENSE ]] || grep -q 'REPLACE THIS PLACEHOLDER' LICENSE; then
+        printf 'Error: replace LICENSE with the full license text before packaging.\n' >&2
         exit 1
     fi
 }
 
-
-# Checksums
-regen_checksums() {
-    local outdir="${1:-dist}"
-    local files=()
+make_checksums() {
+    local outdir="$1"
 
     [[ -d "$outdir" ]] || return 0
-
-    for file in "$outdir"/*; do
-        [[ -f "$file" ]] || continue
-        [[ "$(basename "$file")" == "checksums.txt" ]] && continue
-
-        files+=("$(basename "$file")")
-    done
-
-    ((${#files[@]} > 0)) || return 0
 
     (
         cd "$outdir"
 
+        rm -f checksums.txt
+        shopt -s nullglob
+
+        local files=()
+
+        for file in *; do
+            [[ -f "$file" ]] && files+=("$file")
+        done
+
+        ((${#files[@]})) || exit 0
+
         if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum -- "${files[@]}" > checksums.txt
+            sha256sum "${files[@]}" > checksums.txt
         elif command -v shasum >/dev/null 2>&1; then
-            shasum -a 256 -- "${files[@]}" > checksums.txt
+            shasum -a 256 "${files[@]}" > checksums.txt
         else
-            echo "Error: sha256sum or shasum is required." >&2
-            exit 1
+            printf 'Warning: no SHA-256 utility available.\n' >&2
         fi
     )
 }
 
+build_current() {
+    ./scripts/check-tools.sh go
 
-# Package assets
+    CGO_ENABLED="${CGO_ENABLED:-0}" go build \
+        -trimpath \
+        -buildvcs=false \
+        -ldflags "$LD_FLAGS" \
+        -o "$APP_NAME" \
+        "$MAIN_PACKAGE"
+}
+
+build_targets() {
+    local outdir="$1"
+    shift
+
+    mkdir -p "$outdir"
+
+    for target in "$@"; do
+        local os="${target%/*}"
+        local arch="${target#*/}"
+        local output="$outdir/$APP_NAME-$os-$arch"
+
+        [[ "$os" == windows ]] && output+=".exe"
+
+        printf 'Building %s/%s -> %s\n' "$os" "$arch" "$output"
+
+        local env_args=(
+            "CGO_ENABLED=0"
+            "GOOS=$os"
+            "GOARCH=$arch"
+        )
+
+        [[ "$arch" == arm ]] && env_args+=("GOARM=7")
+
+        env "${env_args[@]}" go build \
+            -trimpath \
+            -buildvcs=false \
+            -ldflags "$LD_FLAGS" \
+            -o "$output" \
+            "$MAIN_PACKAGE"
+    done
+
+    make_checksums "$outdir"
+}
+
+run_linux() {
+    build_targets "${1:-dist}" \
+        "linux/amd64" \
+        "linux/arm64" \
+        "linux/arm" \
+        "linux/riscv64"
+}
+
+run_darwin() {
+    build_targets "${1:-dist}" \
+        "darwin/amd64" \
+        "darwin/arm64"
+}
+
+run_windows() {
+    build_targets "${1:-dist}" \
+        "windows/amd64" \
+        "windows/arm64"
+}
+
+run_arch() {
+    if [[ "$(uname -s)" != Linux ]]; then
+        printf 'Error: Arch packaging is Linux-only.\n' >&2
+        exit 1
+    fi
+
+    ./scripts/check-tools.sh go makepkg
+    require_license
+
+    mkdir -p dist
+
+    PKGDEST="$ROOT/dist" \
+    PKGEXT='.pkg.tar.zst' \
+    makepkg \
+        --dir "$ROOT/packaging/arch" \
+        --syncdeps \
+        --noconfirm \
+        --cleanbuild \
+        --clean \
+        "$@"
+
+    make_checksums dist
+}
+
+nfpm_package() {
+    local packager="$1"
+    local config="$2"
+    local arch="$3"
+    local target="$4"
+
+    prepare_package_assets
+
+    local host_goos
+    local host_goarch
+
+    host_goos="$(go env GOHOSTOS)"
+    host_goarch="$(go env GOHOSTARCH)"
+
+    printf 'Packaging %s using native tool %s/%s\n' \
+        "$arch" "$host_goos" "$host_goarch"
+
+    mkdir -p dist
+
+    env -u GOARM \
+        GOOS="$host_goos" \
+        GOARCH="$host_goarch" \
+        ARCH="$arch" \
+        VERSION="$VERSION" \
+        GOTOOLCHAIN=auto \
+        go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0 pkg \
+        --packager "$packager" \
+        --config "$config" \
+        --target "$target"
+}
+
+android_archs() {
+    printf '%s\n' arm64
+}
+
+build_android_binary() {
+    local arch="$1"
+    local output="$2"
+
+    if [[ "$arch" != "arm64" ]]; then
+        printf 'Error: non-NDK Android builds support arm64 only.\n' >&2
+        return 1
+    fi
+
+    printf 'Building android/arm64 -> %s\n' "$output"
+
+    env CGO_ENABLED=0 GOOS=android GOARCH=arm64 \
+        go build \
+        -trimpath \
+        -buildvcs=false \
+        -ldflags "$LD_FLAGS" \
+        -o "$output" \
+        "$MAIN_PACKAGE"
+}
+
+run_android() {
+    local outdir="${1:-dist}"
+    local arch
+
+    ./scripts/check-tools.sh go
+
+    mkdir -p "$outdir"
+
+    for arch in $(android_archs); do
+        build_android_binary "$arch" "$outdir/$APP_NAME-android-$arch"
+    done
+
+    make_checksums "$outdir"
+}
+
+run_termux() {
+    local arch
+    local termux_arch
+
+    if [[ "$(uname -s)" != Linux ]]; then
+        printf 'Error: Termux packaging is Linux-only.\n' >&2
+        exit 1
+    fi
+
+    ./scripts/check-tools.sh go
+    require_license
+
+    mkdir -p dist build/termux
+
+    for arch in $(android_archs); do
+        case "$arch" in
+            arm64)
+                termux_arch=aarch64
+                ;;
+            arm)
+                termux_arch=arm
+                ;;
+            amd64)
+                termux_arch=x86_64
+                ;;
+            386)
+                termux_arch=i686
+                ;;
+            *)
+                printf 'Error: unsupported Termux architecture: %s\n' \
+                    "$arch" >&2
+                return 1
+                ;;
+        esac
+
+        build_android_binary "$arch" "build/termux/$APP_NAME"
+
+        sed "s/TERMUX_ARCH/$termux_arch/g" packaging/termux.yaml \
+            > build/termux/nfpm.yaml
+
+        nfpm_package deb build/termux/nfpm.yaml "$termux_arch" \
+            "dist/$APP_NAME-$VERSION-termux-$termux_arch.deb"
+    done
+
+    make_checksums dist
+}
+
 prepare_package_assets() {
     local asset_dir="$ROOT/build/package-assets"
     local temp_dir
@@ -118,31 +300,22 @@ prepare_package_assets() {
     host_arch="$(go env GOHOSTARCH)"
 
     echo
-    echo "Preparing package assets..."
+    echo "Preparing pkgferry manual pages..."
 
     rm -rf -- "$asset_dir"
-
-    mkdir -p \
-        "$asset_dir/man" \
-        "$asset_dir/completions"
+    mkdir -p -- "$asset_dir/man"
 
     temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/pkgferry-assets.XXXXXX")"
     helper="$temp_dir/pkgferry"
 
-    cleanup() {
-        chmod -R u+rwX -- "$temp_dir" 2>/dev/null || true
+    if ! env GOOS=linux GOARCH="$host_arch" CGO_ENABLED=0 go build \
+        -trimpath \
+        -buildvcs=false \
+        -ldflags "$LD_FLAGS" \
+        -o "$helper" \
+        "$MAIN_PACKAGE"; then
+
         rm -rf -- "$temp_dir"
-    }
-
-    echo "Building host-native asset generator ($host_arch)..."
-
-    if ! env \
-        GOOS=linux \
-        GOARCH="$host_arch" \
-        CGO_ENABLED=0 \
-        go build -trimpath -buildvcs=false -ldflags "$LDFLAGS" -o "$helper" ./src; then
-
-        cleanup
         return 1
     fi
 
@@ -151,239 +324,107 @@ prepare_package_assets() {
         export XDG_STATE_HOME="$temp_dir/state"
         export XDG_DATA_HOME="$temp_dir/data"
 
-        echo "Generating manual pages..."
-
-        "$helper" man "$asset_dir/man" >/dev/null
-
-        echo "Generating Bash completion..."
-
-        "$helper" completion bash > "$asset_dir/completions/pkgferry.bash"
-
-        echo "Generating Zsh completion..."
-
-        "$helper" completion zsh > "$asset_dir/completions/_pkgferry"
-
-        echo "Generating Fish completion..."
-
-        "$helper" completion fish > "$asset_dir/completions/pkgferry.fish"
+        "$helper" man "$asset_dir/man"
     ); then
-        cleanup
+
+        rm -rf -- "$temp_dir"
         return 1
     fi
 
-    cleanup
+    rm -rf -- "$temp_dir"
 
-    echo "Package assets prepared successfully."
+    echo "Manual pages generated."
 }
 
-
-# Native build
-run_go() {
-    local target_arch="${GOARCH:-$(go env GOHOSTARCH)}"
-
-    local -a envs=(
-        "GOOS=linux"
-        "GOARCH=$target_arch"
-        "CGO_ENABLED=0"
-    )
-
-    if [[ "$target_arch" == "arm" ]]; then
-        envs+=("GOARM=${GOARM:-7}")
-    fi
-
-    echo "Building pkgferry ${VERSION} for Linux/${target_arch}..."
-
-    env "${envs[@]}" go build -trimpath -buildvcs=false -ldflags "$LDFLAGS" -o pkgferry ./src
-
-    echo
-    echo "Build complete: ./pkgferry"
-}
-
-
-# Unit tests
-
-run_test() {
-    echo "Running Go unit tests..."
-    go test "$@" ./...
-}
-
-run_race() {
-    echo "Running Go race detector..."
-    go test -race ./...
-}
-
-run_vet() {
-    echo "Running go vet..."
-    go vet ./...
-}
-
-
-# Cross-compilation
-run_cross() {
-    ./scripts/build-static-binaries.sh "${1:-dist}"
-}
-
-
-# Arch Linux packaging
-run_arch() {
-    require_command makepkg
-    require_command go
-    require_command git
-
-    if [[ "$EUID" -eq 0 ]]; then
-        echo "Error: makepkg must not be run as root." >&2
-        exit 1
-    fi
-
-    if [[ ! -f packaging/arch/PKGBUILD ]]; then
-        echo "Error: packaging/arch/PKGBUILD not found." >&2
-        exit 1
-    fi
-
-    mkdir -p dist
-
-    export PKGDEST="$ROOT/dist"
-
-    echo
-    echo "Building Arch Linux package from working tree..."
-
-    makepkg --dir "$ROOT/packaging/arch" PKGEXT='.pkg.tar.zst' --syncdeps --cleanbuild --clean "$@"
-
-    regen_checksums "$ROOT/dist"
-
-    echo
-    echo "Arch package build complete."
-}
-
-
-# Debian/RPM packaging
 run_nfpm() {
-    local package_type="$1"
-    shift
+    local packager="$1"
 
-    local target_arch="${GOARCH:-$(go env GOHOSTARCH)}"
-    local host_arch
-    local arch_supported=false
+    if [[ "$(uname -s)" != Linux ]]; then
+        printf 'Error: %s packaging is Linux-only.\n' "$packager" >&2
+        exit 1
+    fi
 
-    host_arch="$(go env GOHOSTARCH)"
+    ./scripts/check-tools.sh go
+    require_license
 
-    case "$package_type:$target_arch" in
-        deb:amd64|deb:arm64|deb:riscv64)
-            arch_supported=true
-            ;;
-        rpm:amd64|rpm:arm64)
-            arch_supported=true
+    build_current
+
+    local arch
+    arch="$(go env GOARCH)"
+
+    case "$arch" in
+        arm)
+            arch="armv7"
             ;;
     esac
 
-    if [[ "$arch_supported" != true ]]; then
-        echo "Error: .$package_type packaging does not support $target_arch." >&2
-        exit 1
-    fi
+    nfpm_package "$packager" packaging/nfpm.yaml \
+        "${NFPM_ARCH:-$arch}" dist/
 
-    require_command go
-
-    if [[ ! -f packaging/nfpm.yaml ]]; then
-        echo "Error: packaging/nfpm.yaml not found." >&2
-        exit 1
-    fi
-
-    if [[ ! -f LICENSE ]]; then
-        echo "Error: LICENSE file not found." >&2
-        exit 1
-    fi
-
-    if [[ ! -f README.md ]]; then
-        echo "Error: README.md not found." >&2
-        exit 1
-    fi
-
-    GOARCH="$target_arch" run_go
-
-    prepare_package_assets
-
-    mkdir -p dist
-
-    echo
-    echo "Building .$package_type package for $target_arch (v$VERSION)..."
-
-    env \
-        ARCH="$target_arch" \
-        VERSION="$VERSION" \
-        GOTOOLCHAIN=auto \
-        GOOS=linux \
-        GOARCH="$host_arch" \
-        CGO_ENABLED=0 \
-        go run \
-            "github.com/goreleaser/nfpm/v2/cmd/nfpm@${NFPM_VERSION}" \
-            pkg \
-            --packager "$package_type" \
-            --config packaging/nfpm.yaml \
-            --target dist/
-
-    regen_checksums "$ROOT/dist"
-
-    echo
-    echo ".$package_type package build complete."
+    make_checksums dist
 }
 
 
-# Manual pages
-run_man() {
-    if [[ ! -x ./pkgferry ]]; then
-        run_go
-    fi
-
-    ./pkgferry man ./man
-}
-
-
-# Command dispatch
-if [[ $# -lt 1 ]]; then
-    usage
-    exit 1
+if (($# == 0)); then
+    usage >&2
+    exit 2
 fi
 
-command="$1"
+COMMAND="$1"
 shift
 
-case "$command" in
+case "$COMMAND" in
     -h|--help)
         usage
         ;;
+
     go)
-        run_go "$@"
+        build_current
         ;;
+
     test)
-        run_test "$@"
+        exec ./test.sh "$@"
         ;;
-    race)
-        run_race
-        ;;
-    vet)
-        run_vet
-        ;;
+
     cross)
-        run_cross "$@"
+        exec ./scripts/build-static-binaries.sh "${1:-dist}"
         ;;
+
+    linux)
+        run_linux "${1:-dist}"
+        ;;
+
+    darwin)
+        run_darwin "${1:-dist}"
+        ;;
+
+    windows)
+        run_windows "${1:-dist}"
+        ;;
+
     arch)
         run_arch "$@"
         ;;
+
     deb)
-        run_nfpm deb "$@"
+        run_nfpm deb
         ;;
+
     rpm)
-        run_nfpm rpm "$@"
+        run_nfpm rpm
         ;;
-    man)
-        run_man
+
+    android)
+        run_android "${1:-dist}"
         ;;
-    clean)
-        ./clean.sh
+
+    termux)
+        run_termux
         ;;
+
     *)
-        echo "Error: unknown command '$command'." >&2
-        usage
-        exit 1
+        printf 'Error: unknown command: %s\n' "$COMMAND" >&2
+        usage >&2
+        exit 2
         ;;
 esac

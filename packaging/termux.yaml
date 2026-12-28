@@ -1,0 +1,33 @@
+name: pkgferry
+arch: ${ARCH}
+platform: linux
+deb:
+  arch: TERMUX_ARCH
+version: ${VERSION}
+release: "1"
+
+maintainer: SmileLulz <129508491+SmileLulz@users.noreply.github.com>
+description: "A short description of pkgferry."
+homepage: https://github.com/SmileLulz/pkgferry
+license: GPL-3.0-only
+
+contents:
+  - src: ./build/termux/pkgferry
+    dst: /data/data/com.termux/files/usr/bin/pkgferry
+    file_info:
+      mode: 0755
+
+  - src: ./build/package-assets/man/*.1
+    dst: /data/data/com.termux/files/usr/share/man/man1/
+    file_info:
+      mode: 0644
+
+  - src: ./LICENSE
+    dst: /data/data/com.termux/files/usr/share/licenses/pkgferry/LICENSE
+    file_info:
+      mode: 0644
+
+  - src: ./README.md
+    dst: /data/data/com.termux/files/usr/share/doc/pkgferry/README.md
+    file_info:
+      mode: 0644
