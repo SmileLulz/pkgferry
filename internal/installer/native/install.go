@@ -146,8 +146,10 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		return nil, fmt.Errorf("Native manager is not initialized")
 	}
 
-	if runtime.GOOS != "linux" {
-		return nil, fmt.Errorf("native package installation requires Linux")
+	if runtime.GOOS != "linux" && runtime.GOOS != "android" {
+		return nil, fmt.Errorf(
+			"native package installation requires Linux or Android/Termux",
+		)
 	}
 
 	if !appIDPattern.MatchString(request.ID) {
@@ -175,12 +177,18 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		return nil, fmt.Errorf("resolve release: %w", err)
 	}
 
+	assetArchitecture := runtime.GOARCH
+
+	if host.Termux {
+		assetArchitecture = host.Architecture
+	}
+
 	asset, err := selectPackageAsset(
 		release.Assets,
 		release.Version,
 		request.AssetPattern,
 		host.Format,
-		runtime.GOARCH,
+		assetArchitecture,
 	)
 	if err != nil {
 		return nil, err
@@ -235,7 +243,11 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		return nil, err
 	}
 
-	if !packageArchitectureMatches(host.Format, runtime.GOARCH, metadata.Architecture) {
+	if !packageArchitectureMatchesForHost(
+		host,
+		runtime.GOARCH,
+		metadata.Architecture,
+	) {
 		return nil, fmt.Errorf(
 			"package architecture mismatch: package is %q, host is %s",
 			metadata.Architecture,
@@ -643,10 +655,19 @@ func (m *Manager) installPackage(ctx context.Context, host *Host, packagePath st
 		return fmt.Errorf("unsupported package manager %q", host.Manager)
 	}
 
-	return m.runPrivileged(ctx, host.Manager, args...)
+	return m.runPrivileged(ctx, host, host.Manager, args...)
 }
 
-func (m *Manager) runPrivileged(ctx context.Context, command string, args ...string) error {
+func (m *Manager) runPrivileged(
+	ctx context.Context,
+	host *Host,
+	command string,
+	args ...string,
+) error {
+	if host != nil && host.Termux {
+		return m.runner.RunInteractive(ctx, command, args...)
+	}
+
 	if os.Geteuid() == 0 {
 		return m.runner.RunInteractive(ctx, command, args...)
 	}
@@ -657,10 +678,14 @@ func (m *Manager) runPrivileged(ctx context.Context, command string, args ...str
 		switch {
 		case commandExists("sudo"):
 			helper = "sudo"
+
 		case commandExists("doas"):
 			helper = "doas"
+
 		default:
-			return fmt.Errorf("installing system packages requires root privileges; install sudo or doas")
+			return fmt.Errorf(
+				"installing system packages requires root privileges; install sudo or doas",
+			)
 		}
 	}
 

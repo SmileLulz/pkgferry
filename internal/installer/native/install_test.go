@@ -11,9 +11,10 @@ import (
 )
 
 type fakeRunner struct {
-	installed        bool
-	installedVersion string
-	commands         []string
+	installed           bool
+	installedVersion    string
+	packageArchitecture string
+	commands            []string
 }
 
 func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -21,9 +22,16 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte
 
 	switch name {
 	case "dpkg-deb":
-		return fmt.Appendf(nil,
+		arch := f.packageArchitecture
+
+		if arch == "" {
+			arch = expectedPackageArchitecture(FormatDEB, runtime.GOARCH)
+		}
+
+		return fmt.Appendf(
+			nil,
 			"example-package\n1.2.3\n%s\n",
-			expectedPackageArchitecture(FormatDEB, runtime.GOARCH),
+			arch,
 		), nil
 
 	case "dpkg-query":
@@ -134,20 +142,30 @@ func (f *fakeRunner) RunInteractive(_ context.Context, name string, args ...stri
 }
 
 func testNativeServer(t *testing.T) *httptest.Server {
+	return testNativeServerForArchitecture(t, runtime.GOARCH)
+}
+
+func testNativeServerForArchitecture(
+	t *testing.T,
+	architecture string,
+) *httptest.Server {
 	t.Helper()
 
-	assetName := fmt.Sprintf("example_1.2.3_%s.deb", runtime.GOARCH)
+	assetName := fmt.Sprintf(
+		"example_1.2.3_%s.deb",
+		architecture,
+	)
 
 	return httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/releases/latest":
 				fmt.Fprintf(w, `
-					<html>
-						<h1>v1.2.3</h1>
-						<a href="/%s">%s</a>
-					</html>
-				`, assetName, assetName)
+                    <html>
+                        <h1>v1.2.3</h1>
+                        <a href="/%s">%s</a>
+                    </html>
+                `, assetName, assetName)
 
 			case "/" + assetName:
 				_, _ = w.Write([]byte("fake deb archive"))
@@ -273,5 +291,75 @@ func TestInstallUpdatesExistingPackage(t *testing.T) {
 
 	if runner.installedVersion != "1.2.3" {
 		t.Errorf("installed version = %q, want 1.2.3", runner.installedVersion)
+	}
+}
+
+func TestInstallTermuxPackageWithoutPrivilegeEscalation(t *testing.T) {
+	server := testNativeServerForArchitecture(t, "aarch64")
+	defer server.Close()
+
+	runner := &fakeRunner{
+		packageArchitecture: "aarch64",
+	}
+
+	manager, err := NewManager(ManagerOptions{
+		Client:          server.Client(),
+		PackageFormat:   FormatDEB,
+		Runner:          runner,
+		PrivilegeHelper: "sudo",
+		Host: &Host{
+			Distro:       "termux",
+			Format:       FormatDEB,
+			Manager:      "apt",
+			MetadataTool: "dpkg-deb",
+			QueryTool:    "dpkg-query",
+			Termux:       true,
+			Architecture: "aarch64",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := manager.Install(context.Background(), Request{
+		ID:         "example",
+		Name:       "Example Application",
+		ReleaseURL: server.URL + "/releases/latest",
+	})
+	if err != nil {
+		t.Fatalf("Install(): %v", err)
+	}
+
+	if result.Action != "installed" {
+		t.Errorf("Action = %q, want installed", result.Action)
+	}
+
+	if result.PackageFormat != FormatDEB {
+		t.Errorf("PackageFormat = %q, want deb", result.PackageFormat)
+	}
+
+	if result.PackageManager != "apt" {
+		t.Errorf("PackageManager = %q, want apt", result.PackageManager)
+	}
+
+	if !runner.installed {
+		t.Fatal("Termux package manager was not invoked")
+	}
+
+	var foundInstall bool
+
+	for _, command := range runner.commands {
+		if strings.HasPrefix(command, "apt install ") {
+			foundInstall = true
+		}
+
+		if strings.HasPrefix(command, "sudo ") ||
+			strings.HasPrefix(command, "doas ") {
+			t.Errorf("unexpected privilege escalation: %s", command)
+		}
+	}
+
+	if !foundInstall {
+		t.Errorf("expected direct apt installation, got commands: %v", runner.commands)
 	}
 }

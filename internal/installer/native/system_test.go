@@ -90,3 +90,133 @@ func TestPackageArchitectureMatches(t *testing.T) {
 		})
 	}
 }
+
+func TestNewTermuxHost(t *testing.T) {
+	tests := []struct {
+		name         string
+		format       Format
+		architecture string
+		wantErr      bool
+	}{
+		{
+			name:         "automatic DEB detection",
+			format:       FormatAuto,
+			architecture: "aarch64",
+		},
+		{
+			name:         "explicit DEB",
+			format:       FormatDEB,
+			architecture: "aarch64",
+		},
+		{
+			name:         "ARM",
+			format:       FormatAuto,
+			architecture: "arm",
+		},
+		{
+			name:         "x86",
+			format:       FormatAuto,
+			architecture: "i686",
+		},
+		{
+			name:         "x86_64",
+			format:       FormatAuto,
+			architecture: "x86_64",
+		},
+		{
+			name:         "RPM is unsupported",
+			format:       FormatRPM,
+			architecture: "aarch64",
+			wantErr:      true,
+		},
+		{
+			name:         "Arch is unsupported",
+			format:       FormatArch,
+			architecture: "aarch64",
+			wantErr:      true,
+		},
+		{
+			name:         "unknown architecture",
+			format:       FormatDEB,
+			architecture: "riscv64",
+			wantErr:      true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			host, err := newTermuxHost(tt.format, tt.architecture)
+
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("newTermuxHost() error = %v, wantErr %v", err, tt.wantErr)
+			}
+
+			if err != nil {
+				return
+			}
+
+			if !host.Termux {
+				t.Error("expected Termux host")
+			}
+
+			if host.Format != FormatDEB {
+				t.Errorf("Format = %q, want deb", host.Format)
+			}
+
+			if host.Manager != "apt" {
+				t.Errorf("Manager = %q, want apt", host.Manager)
+			}
+
+			if host.Architecture != tt.architecture {
+				t.Errorf(
+					"Architecture = %q, want %q",
+					host.Architecture,
+					tt.architecture,
+				)
+			}
+
+			if host.MetadataTool != "dpkg-deb" {
+				t.Errorf("MetadataTool = %q, want dpkg-deb", host.MetadataTool)
+			}
+
+			if host.QueryTool != "dpkg-query" {
+				t.Errorf("QueryTool = %q, want dpkg-query", host.QueryTool)
+			}
+		})
+	}
+}
+
+func TestPackageArchitectureMatchesForHost(t *testing.T) {
+	termuxHost := &Host{
+		Distro:       "termux",
+		Format:       FormatDEB,
+		Termux:       true,
+		Architecture: "aarch64",
+	}
+
+	tests := []struct {
+		name string
+		pkg  string
+		want bool
+	}{
+		{"matching Termux architecture", "aarch64", true},
+		{"architecture-independent", "all", true},
+		{"Debian ARM64 is not Termux AArch64", "arm64", false},
+		{"wrong architecture", "x86_64", false},
+		{"empty architecture", "", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := packageArchitectureMatchesForHost(
+				termuxHost,
+				"arm64",
+				tt.pkg,
+			)
+
+			if got != tt.want {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

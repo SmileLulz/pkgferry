@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -26,6 +27,8 @@ type Host struct {
 	Manager      string
 	MetadataTool string
 	QueryTool    string
+	Termux       bool
+	Architecture string
 }
 
 type Runner interface {
@@ -48,9 +51,97 @@ func (ExecRunner) RunInteractive(ctx context.Context, name string, args ...strin
 	return command.Run()
 }
 
+func detectTermuxHost(formatOverride Format) (*Host, error) {
+	prefix := os.Getenv("PREFIX")
+
+	if prefix == "" || !filepath.IsAbs(prefix) {
+		return nil, fmt.Errorf(
+			"Termux environment not detected: PREFIX is missing or invalid",
+		)
+	}
+
+	packageManager := strings.ToLower(
+		strings.TrimSpace(os.Getenv("TERMUX_APP_PACKAGE_MANAGER")),
+	)
+
+	if packageManager != "" && packageManager != "apt" {
+		return nil, fmt.Errorf(
+			"unsupported Termux package manager %q; pkgferry currently requires apt/dpkg",
+			packageManager,
+		)
+	}
+
+	if err := requireCommands(
+		"apt",
+		"dpkg",
+		"dpkg-deb",
+		"dpkg-query",
+	); err != nil {
+		return nil, fmt.Errorf("Termux DEB support: %w", err)
+	}
+
+	output, err := exec.Command("dpkg", "--print-architecture").Output()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"detect Termux package architecture: %w",
+			err,
+		)
+	}
+
+	return newTermuxHost(
+		formatOverride,
+		string(output),
+	)
+}
+
+func newTermuxHost(
+	formatOverride Format,
+	architecture string,
+) (*Host, error) {
+	format := formatOverride
+
+	if format == "" || format == FormatAuto {
+		format = FormatDEB
+	}
+
+	if format != FormatDEB {
+		return nil, fmt.Errorf(
+			"Termux supports native DEB packages only; requested format %q",
+			format,
+		)
+	}
+
+	architecture = strings.ToLower(strings.TrimSpace(architecture))
+
+	switch architecture {
+	case "aarch64", "arm", "i686", "x86_64":
+	default:
+		return nil, fmt.Errorf(
+			"unsupported Termux package architecture %q",
+			architecture,
+		)
+	}
+
+	return &Host{
+		Distro:       "termux",
+		Format:       FormatDEB,
+		Manager:      "apt",
+		MetadataTool: "dpkg-deb",
+		QueryTool:    "dpkg-query",
+		Termux:       true,
+		Architecture: architecture,
+	}, nil
+}
+
 func DetectHost(formatOverride Format) (*Host, error) {
+	if runtime.GOOS == "android" {
+		return detectTermuxHost(formatOverride)
+	}
+
 	if runtime.GOOS != "linux" {
-		return nil, fmt.Errorf("native package installation requires Linux")
+		return nil, fmt.Errorf(
+			"native package installation requires Linux or Android/Termux",
+		)
 	}
 
 	data, err := os.ReadFile("/etc/os-release")
@@ -295,8 +386,33 @@ func packageArchitectureMatches(format Format, hostArch string, packageArch stri
 	return expected != "" && packageArch == expected
 }
 
-// runOutput is retained here as a small helper for commands that return
-// machine-readable output.
+func packageArchitectureMatchesForHost(
+	host *Host,
+	hostArch string,
+	packageArch string,
+) bool {
+	if host == nil {
+		return false
+	}
+
+	if host.Termux {
+		packageArch = strings.ToLower(strings.TrimSpace(packageArch))
+
+		if packageArch == "all" {
+			return true
+		}
+
+		return packageArch != "" &&
+			packageArch == host.Architecture
+	}
+
+	return packageArchitectureMatches(
+		host.Format,
+		hostArch,
+		packageArch,
+	)
+}
+
 func runOutput(ctx context.Context, runner Runner, name string, args ...string) (string, error) {
 	output, err := runner.Run(ctx, name, args...)
 	if err != nil {

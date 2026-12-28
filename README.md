@@ -19,7 +19,7 @@
 - Select assets based on architecture and configurable matching rules.
 - Verify SHA-256 checksums.
 - Support detached GPG signatures and publisher fingerprint verification.
-- Install and update AppImages, standalone binaries, and native Linux packages.
+- Install and update AppImages, standalone binaries, and native Linux and Termux packages.
 - Optional desktop integration for AppImages and standalone binaries.
 - List and completely uninstall managed AppImages and binaries.
 - Keep application configuration and installation state separate.
@@ -98,7 +98,7 @@ pkg install $TMPDIR/pkgferry-X.X.X-termux-aarch64.deb
 
 ## 🔸 How to use?
 
-### Generate installer scripts
+### Generate installer scripts (Unix examples)
 
 Generate an AppImage installer script:
 

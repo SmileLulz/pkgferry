@@ -159,6 +159,10 @@ func nativeRemovalCommand(host *native.Host, packageName string) (string, error)
 		return "", fmt.Errorf("unsupported package manager %q", host.Manager)
 	}
 
+	if host.Termux {
+		return command, nil
+	}
+
 	if os.Geteuid() == 0 {
 		return command, nil
 	}

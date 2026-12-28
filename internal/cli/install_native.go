@@ -28,15 +28,17 @@ func newNativeInstallCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "native",
 		Short: "Install or update a native distribution package",
-		Long: `Install or update a native Linux package from a public HTML release page.
+		Long: `Install or update a native distribution package from a public HTML release page.
 
-The package format is detected from the current distribution by default.
+On Linux, the package format is detected from the current distribution:
+DEB, RPM, or Arch packages.
+
+On Android/Termux, only Termux-compatible DEB packages are supported.
+
 The system package manager handles installation, dependency resolution,
 and updates.
 
 pkgferry does not track, list, or uninstall native packages.
-
-Supported formats: DEB, RPM, and Arch packages.
 `,
 		Args: cobra.NoArgs,
 

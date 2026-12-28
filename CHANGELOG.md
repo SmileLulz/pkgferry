@@ -1,17 +1,23 @@
 # Changelog
 
+## [0.9.2] - 2026-12-29
+
+### Added
+
+- Native Termux package support.
+
 ## [0.9.0] - 2026-12-29
 
 ### Added
 
-- Windows and Android/Termux support
+- Windows and Android/Termux support.
 
 ### Changes
 
-- Config and data directories path
+- Config and data directories path.
 
 ## [0.8.8] - 2026-12-29
 
 ### Changes
 
-- Remove the created subfolder on uninstallation
+- Remove the created subfolder on uninstallation.
