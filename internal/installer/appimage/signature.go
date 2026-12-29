@@ -10,15 +10,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/SmileLulz/pkgferry/internal/installer/integrity"
 )
-
-var fingerprintPattern = regexp.MustCompile(`(?i)^[0-9a-f]{40}$|^[0-9a-f]{64}$`)
 
 var errEmbeddedDigestOnly = errors.New(
 	"embedded section contains only a SHA-256 digest, not a GPG signature",
@@ -125,9 +121,7 @@ func sha256WithZeroedSections(imagePath string, ranges []fileRange) (string, err
 
 		for remaining > 0 {
 			size := uint64(len(buffer))
-			if size > remaining {
-				size = remaining
-			}
+			size = min(size, remaining)
 
 			n, err := io.ReadFull(file, buffer[:int(size)])
 			if err != nil {
@@ -157,9 +151,7 @@ func sha256WithZeroedSections(imagePath string, ranges []fileRange) (string, err
 
 		for remaining > 0 {
 			size := uint64(len(zeroes))
-			if size > remaining {
-				size = remaining
-			}
+			size = min(size, remaining)
 
 			if _, err := h.Write(zeroes[:int(size)]); err != nil {
 				return "", err
@@ -219,38 +211,6 @@ func appImageDigestVariants(imagePath string) ([]string, error) {
 	}
 
 	return result, nil
-}
-
-func gpgExecutable() (string, error) {
-	if path, err := exec.LookPath("gpg"); err == nil {
-		return path, nil
-	}
-
-	if path, err := exec.LookPath("gpg2"); err == nil {
-		return path, nil
-	}
-
-	return "", fmt.Errorf("gpg or gpg2 is required for signature verification")
-}
-
-func normalizeFingerprint(value string) (string, error) {
-	value = strings.ToUpper(
-		strings.ReplaceAll(
-			strings.ReplaceAll(strings.TrimSpace(value), " ", ""),
-			":",
-			"",
-		),
-	)
-
-	if value == "" {
-		return "", nil
-	}
-
-	if !fingerprintPattern.MatchString(value) {
-		return "", fmt.Errorf("invalid GPG fingerprint")
-	}
-
-	return value, nil
 }
 
 func verifyGPGFile(

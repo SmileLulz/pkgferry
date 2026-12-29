@@ -16,7 +16,7 @@ if [[ -z "$VERSION" ]]; then
     exit 1
 fi
 
-LD_FLAGS="-s -w -X github.com/SmileLulz/pkgferry/internal/cli.Version=$VERSION -X github.com/SmileLulz/pkgferry/internal/cli.Commit=$COMMIT -X github.com/SmileLulz/pkgferry/internal/cli.BuildDate=$BUILD_DATE"
+LD_FLAGS="-s -w -X github.com/SmileLulz/pkgferry/internal/version.Version=$VERSION -X github.com/SmileLulz/pkgferry/internal/cli.Commit=$COMMIT -X github.com/SmileLulz/pkgferry/internal/cli.BuildDate=$BUILD_DATE"
 
 usage() {
     cat <<'USAGE'

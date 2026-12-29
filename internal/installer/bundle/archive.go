@@ -14,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -281,16 +282,8 @@ func archiveRelativePath(name string) (string, error) {
 		)
 	}
 
-	for _, component := range strings.Split(
-		strings.TrimSuffix(name, "/"),
-		"/",
-	) {
-		if component == ".." {
-			return "", fmt.Errorf(
-				"archive contains a parent-directory traversal: %q",
-				name,
-			)
-		}
+	if slices.Contains(strings.Split(strings.TrimSuffix(name, "/"), "/"), "..") {
+		return "", fmt.Errorf("archive contains a parent-directory traversal: %q", name)
 	}
 
 	clean := path.Clean(strings.TrimSuffix(name, "/"))
@@ -306,36 +299,24 @@ func archiveRelativePath(name string) (string, error) {
 		)
 	}
 
-	for _, component := range strings.Split(clean, "/") {
+	for component := range strings.SplitSeq(clean, "/") {
 		if component == "" || component == "." || component == ".." {
-			return "", fmt.Errorf(
-				"archive contains an unsafe path component: %q",
-				name,
-			)
+			return "", fmt.Errorf("archive contains an unsafe path component: %q", name)
 		}
 
 		if strings.ContainsAny(component, `<>:"|?*`) {
-			return "", fmt.Errorf(
-				"archive contains a non-portable filename: %q",
-				name,
-			)
+			return "", fmt.Errorf("archive contains a non-portable filename: %q", name)
 		}
 
 		if strings.HasSuffix(component, ".") ||
 			strings.HasSuffix(component, " ") ||
 			isReservedArchiveName(component) {
-			return "", fmt.Errorf(
-				"archive contains a Windows-invalid filename: %q",
-				name,
-			)
+			return "", fmt.Errorf("archive contains a Windows-invalid filename: %q", name)
 		}
 
 		for _, character := range component {
 			if character < 0x20 || character == 0x7f {
-				return "", fmt.Errorf(
-					"archive contains a control character in path %q",
-					name,
-				)
+				return "", fmt.Errorf("archive contains a control character in path %q", name)
 			}
 		}
 	}
@@ -344,7 +325,7 @@ func archiveRelativePath(name string) (string, error) {
 }
 
 func isReservedArchiveName(name string) bool {
-	base := strings.SplitN(name, ".", 2)[0]
+	base, _, _ := strings.Cut(name, ".")
 	base = strings.ToUpper(strings.TrimRight(base, " ."))
 
 	switch base {
@@ -396,7 +377,7 @@ func (s *extractionState) ensureDirectory(relative string) error {
 
 	current := s.root
 
-	for _, component := range strings.Split(relative, "/") {
+	for component := range strings.SplitSeq(relative, "/") {
 		current = filepath.Join(current, component)
 
 		info, err := os.Lstat(current)

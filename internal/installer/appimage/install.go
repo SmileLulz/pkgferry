@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/SmileLulz/pkgferry/internal/installer/integrity"
+	appversion "github.com/SmileLulz/pkgferry/internal/version"
 )
 
 const defaultMaxDownloadBytes int64 = 4 << 30
@@ -613,7 +614,7 @@ func (m *Manager) download(
 		return "", "", fmt.Errorf("create download request: %w", err)
 	}
 
-	req.Header.Set("User-Agent", "pkgferry/0.1.0")
+	req.Header.Set("User-Agent", appversion.UserAgent())
 	req.Header.Set("Accept", "application/octet-stream,*/*")
 
 	resp, err := m.client.Do(req)

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	appversion "github.com/SmileLulz/pkgferry/internal/version"
 	"golang.org/x/net/html"
 )
 
@@ -423,7 +424,7 @@ func (s *Source) fetchHTML(ctx context.Context, rawURL string) (*html.Node, *url
 		return nil, nil, err
 	}
 
-	req.Header.Set("User-Agent", "pkgferry/0.2")
+	req.Header.Set("User-Agent", appversion.UserAgent())
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 
 	resp, err := s.client.Do(req)

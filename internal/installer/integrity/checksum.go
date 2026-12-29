@@ -11,6 +11,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	appversion "github.com/SmileLulz/pkgferry/internal/version"
 )
 
 const MaxChecksumFileSize int64 = 2 << 20
@@ -78,7 +80,7 @@ func FetchResource(
 		return nil, err
 	}
 
-	req.Header.Set("User-Agent", "pkgferry/0.2")
+	req.Header.Set("User-Agent", appversion.UserAgent())
 	req.Header.Set("Accept", "*/*")
 
 	resp, err := client.Do(req)

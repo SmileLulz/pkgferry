@@ -9,6 +9,7 @@
 ### Removed
 
 - Removed cross build step from `.github/workflows/ci.yml`.
+- Cleaned up codes, removed unused codes, removed unused template codes.
 
 ## [0.9.9] - 2026-12-30
 

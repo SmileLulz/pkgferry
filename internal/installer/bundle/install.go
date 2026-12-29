@@ -21,6 +21,7 @@ import (
 	desktopintegration "github.com/SmileLulz/pkgferry/internal/installer/desktop"
 	"github.com/SmileLulz/pkgferry/internal/installer/discovery"
 	"github.com/SmileLulz/pkgferry/internal/installer/integrity"
+	appversion "github.com/SmileLulz/pkgferry/internal/version"
 )
 
 const defaultMaxDownloadBytes int64 = 8 << 30
@@ -595,7 +596,7 @@ func (m *Manager) download(
 		return "", "", err
 	}
 
-	req.Header.Set("User-Agent", "pkgferry/0.9.2")
+	req.Header.Set("User-Agent", appversion.UserAgent())
 	req.Header.Set("Accept", "application/octet-stream,*/*")
 
 	resp, err := m.client.Do(req)

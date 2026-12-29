@@ -122,7 +122,7 @@ build() {
     module="$(go list -m)"
 
     ldflags="-s -w"
-    ldflags+=" -X ${module}/internal/cli.Version=${_upstream_version}"
+    ldflags+=" -X ${module}/internal/version.Version=${_upstream_version}"
     ldflags+=" -X ${module}/internal/cli.Commit=${commit}"
     ldflags+=" -X ${module}/internal/cli.BuildDate=${build_date}"
 

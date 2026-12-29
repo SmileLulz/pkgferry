@@ -21,7 +21,7 @@ set "VERSION=dev"
 if exist VERSION set /p VERSION=<VERSION
 
 set "CGO_ENABLED=0"
-go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/SmileLulz/pkgferry/internal/cli.Version=%VERSION%" -o pkgferry.exe ./cmd/pkgferry
+go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/SmileLulz/pkgferry/internal/version.Version=%VERSION%" -o pkgferry.exe ./cmd/pkgferry
 exit /b %ERRORLEVEL%
 
 :run_test

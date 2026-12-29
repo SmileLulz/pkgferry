@@ -2,7 +2,6 @@ package bundle
 
 import (
 	"fmt"
-	"runtime"
 	"strings"
 
 	"github.com/SmileLulz/pkgferry/internal/installer/discovery"
@@ -40,20 +39,6 @@ func validateBundleHost(goos, goarch string) error {
 	}
 
 	return nil
-}
-
-func selectArchiveAsset(
-	assets []discovery.Asset,
-	version string,
-	assetPattern string,
-) (discovery.Asset, error) {
-	return selectArchiveAssetForHost(
-		assets,
-		version,
-		assetPattern,
-		runtime.GOOS,
-		runtime.GOARCH,
-	)
 }
 
 func selectArchiveAssetForHost(

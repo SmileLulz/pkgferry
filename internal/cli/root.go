@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/SmileLulz/pkgferry/internal/config"
+	appversion "github.com/SmileLulz/pkgferry/internal/version"
 )
 
 func NewRootCommand() *cobra.Command {
@@ -26,7 +27,7 @@ Android/Termux only.
 
 AppImage installation supports Linux only.
 `,
-		Version:           Version,
+		Version:           appversion.Version,
 		SilenceErrors:     true,
 		SilenceUsage:      true,
 		DisableAutoGenTag: true,

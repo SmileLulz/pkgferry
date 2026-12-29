@@ -118,47 +118,6 @@ func TestStateDirPlatformLayout(t *testing.T) {
 	}
 }
 
-func TestDataDirPlatformLayout(t *testing.T) {
-	dirs := setupTestDirs(t)
-
-	got, err := DataDir("pkgferry")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var want string
-
-	switch runtime.GOOS {
-	case "darwin":
-		want = filepath.Join(
-			dirs.home,
-			"Library",
-			"Application Support",
-			"pkgferry",
-			"data",
-		)
-
-	case "windows":
-		want = filepath.Join(
-			dirs.localAppData,
-			"pkgferry",
-			"data",
-		)
-
-	default:
-		want = filepath.Join(
-			dirs.home,
-			".local",
-			"share",
-			"pkgferry",
-		)
-	}
-
-	if got != want {
-		t.Errorf("DataDir() = %q, want %q", got, want)
-	}
-}
-
 func TestXDGOverridesOnLinuxAndAndroid(t *testing.T) {
 	setupTestDirs(t)
 
@@ -211,13 +170,6 @@ func TestXDGOverridesOnLinuxAndAndroid(t *testing.T) {
 			},
 			want: filepath.Join(stateOverride, "pkgferry"),
 		},
-		{
-			name: "data",
-			got: func() (string, error) {
-				return DataDir("pkgferry")
-			},
-			want: filepath.Join(dataOverride, "pkgferry"),
-		},
 	}
 
 	for _, test := range tests {
@@ -254,10 +206,6 @@ func TestAppDirRejectsInvalidNames(t *testing.T) {
 
 			if _, err := StateDir(name); err == nil {
 				t.Errorf("StateDir(%q) should fail", name)
-			}
-
-			if _, err := DataDir(name); err == nil {
-				t.Errorf("DataDir(%q) should fail", name)
 			}
 		})
 	}

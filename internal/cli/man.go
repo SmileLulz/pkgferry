@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	appversion "github.com/SmileLulz/pkgferry/internal/version"
 	"github.com/spf13/cobra"
 	"github.com/spf13/cobra/doc"
 )
@@ -34,7 +35,7 @@ func newManCommand(root *cobra.Command) *cobra.Command {
 			header := &doc.GenManHeader{
 				Title:   "pkgferry",
 				Section: "1",
-				Source:  fmt.Sprintf("pkgferry %s", Version),
+				Source:  fmt.Sprintf("pkgferry %s", appversion.Version),
 				Manual:  "pkgferry manual",
 			}
 

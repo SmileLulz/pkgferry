@@ -202,51 +202,6 @@ func StateDir(app string) (string, error) {
 	}
 }
 
-// DataDir returns the per-application user-data directory.
-//
-// This is separate from StateDir. Installation records and backend state
-// belong in StateDir.
-func DataDir(app string) (string, error) {
-	if err := validateName(app); err != nil {
-		return "", err
-	}
-
-	switch runtime.GOOS {
-	case "darwin":
-		dir, err := macOSApplicationSupportDir()
-		if err != nil {
-			return "", err
-		}
-
-		return filepath.Join(dir, app, "data"), nil
-
-	case "windows":
-		dir, err := windowsStateRoot()
-		if err != nil {
-			return "", err
-		}
-
-		return filepath.Join(dir, app, "data"), nil
-
-	default:
-		if dir := os.Getenv("XDG_DATA_HOME"); dir != "" {
-			dir, err := validateAbsoluteDir(dir, "XDG_DATA_HOME")
-			if err != nil {
-				return "", err
-			}
-
-			return filepath.Join(dir, app), nil
-		}
-
-		home, err := Home()
-		if err != nil {
-			return "", err
-		}
-
-		return filepath.Join(home, ".local", "share", app), nil
-	}
-}
-
 // ExpandHome expands a leading ~ or ~/.
 // Expansion for other users (such as ~someone) is intentionally unsupported.
 func ExpandHome(value string) (string, error) {

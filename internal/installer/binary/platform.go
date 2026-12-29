@@ -85,7 +85,7 @@ func normalizeBinaryNameForOS(name, goos string) (string, error) {
 }
 
 func isReservedWindowsName(name string) bool {
-	base := strings.SplitN(name, ".", 2)[0]
+	base, _, _ := strings.Cut(name, ".")
 	base = strings.TrimRight(strings.ToUpper(base), " .")
 
 	switch base {
@@ -375,21 +375,6 @@ func validateMachOHeader(
 	return nil
 }
 
-func selectBinaryAsset(
-	assets []discovery.Asset,
-	version string,
-	assetPattern string,
-	architecture string,
-) (discovery.Asset, error) {
-	return selectBinaryAssetForOS(
-		assets,
-		version,
-		assetPattern,
-		runtime.GOOS,
-		architecture,
-	)
-}
-
 func selectBinaryAssetForOS(
 	assets []discovery.Asset,
 	version string,
@@ -522,10 +507,6 @@ func platformForToken(token string) string {
 	default:
 		return ""
 	}
-}
-
-func isNonBinaryAsset(name string) bool {
-	return isNonBinaryAssetForOS(name, runtime.GOOS)
 }
 
 func isNonBinaryAssetForOS(name, goos string) bool {

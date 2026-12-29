@@ -38,8 +38,6 @@ type preparedDesktop struct {
 	IconExt  string
 }
 
-type desktopInstallResult = desktopintegration.Result
-
 type limitedBuffer struct {
 	bytes.Buffer
 	Limit int

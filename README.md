@@ -233,7 +233,7 @@ Use the suggested command to remove the package through your distribution's pack
 
 ### Requirements
 
-- Go 1.27 or newer
+- Go 1.27.4 or newer
 - Git (for build metadata)
 - Bash for the development scripts
 

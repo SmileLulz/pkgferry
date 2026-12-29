@@ -475,7 +475,7 @@ func normalizeCategories(value string) string {
 
 	var categories []string
 
-	for _, item := range strings.Split(value, ";") {
+	for item := range strings.SplitSeq(value, ";") {
 		item = strings.TrimSpace(item)
 
 		if item == "" {
