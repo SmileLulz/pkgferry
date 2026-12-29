@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -30,12 +31,20 @@ func TestReadInstalledApplications(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		content := []byte(`{
-			"id": "` + test.id + `",
-			"name": "` + test.name + `",
-			"version": "v1.0.0",
-			"install_path": "` + test.path + `"
-		}`)
+		content, err := json.Marshal(struct {
+			ID          string `json:"id"`
+			Name        string `json:"name"`
+			Version     string `json:"version"`
+			InstallPath string `json:"install_path"`
+		}{
+			ID:          test.id,
+			Name:        test.name,
+			Version:     "v1.0.0",
+			InstallPath: test.path,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		statePath := filepath.Join(stateDir, test.id+".json")
 

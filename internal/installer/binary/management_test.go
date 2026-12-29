@@ -3,6 +3,7 @@ package binary
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	desktopintegration "github.com/SmileLulz/pkgferry/internal/installer/desktop"
@@ -69,11 +70,23 @@ func newBinaryUninstallFixture(
 		}
 	}
 
+	launcherExecutable := ""
+
+	if runtime.GOOS == "darwin" {
+		var err error
+
+		launcherExecutable, err = os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	desktopResult, err := desktopintegration.Install(
 		desktopintegration.Options{
-			ID:         "test-binary",
-			Name:       "Test Binary",
-			Executable: installPath,
+			ID:                 "test-binary",
+			Name:               "Test Binary",
+			Executable:         installPath,
+			LauncherExecutable: launcherExecutable,
 		},
 	)
 	if err != nil {

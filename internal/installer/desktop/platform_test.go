@@ -156,6 +156,7 @@ func TestTermuxRefusesUnmanagedShortcut(t *testing.T) {
 	prefix := filepath.Join(t.TempDir(), "usr")
 
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("PREFIX", prefix)
 
 	shell := filepath.Join(prefix, "bin", "sh")
@@ -164,7 +165,11 @@ func TestTermuxRefusesUnmanagedShortcut(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(shell, []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.WriteFile(
+		shell,
+		[]byte("#!/bin/sh\n"),
+		0o755,
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -192,6 +197,15 @@ func TestTermuxRefusesUnmanagedShortcut(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("expected unmanaged shortcut to be protected")
+	}
+
+	content, err := os.ReadFile(shortcut)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(content) != "#!/bin/sh\necho user script\n" {
+		t.Errorf("unmanaged shortcut was modified: %q", content)
 	}
 }
 

@@ -146,7 +146,9 @@ func (m *Manager) Install(ctx context.Context, request Request) (*Result, error)
 		return nil, fmt.Errorf("Native manager is not initialized")
 	}
 
-	if runtime.GOOS != "linux" && runtime.GOOS != "android" {
+	if m.host == nil &&
+		runtime.GOOS != "linux" &&
+		runtime.GOOS != "android" {
 		return nil, fmt.Errorf(
 			"native package installation requires Linux or Android/Termux",
 		)

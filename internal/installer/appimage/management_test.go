@@ -3,6 +3,7 @@ package appimage
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	desktopintegration "github.com/SmileLulz/pkgferry/internal/installer/desktop"
@@ -27,6 +28,26 @@ func newAppImageUninstallFixture(
 	t.Helper()
 
 	root := t.TempDir()
+
+	homeDir := filepath.Join(root, "home")
+	appDataDir := filepath.Join(root, "appdata")
+	localAppDataDir := filepath.Join(root, "localappdata")
+
+	for _, dir := range []string{
+		homeDir,
+		appDataDir,
+		localAppDataDir,
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
+	t.Setenv("APPDATA", appDataDir)
+	t.Setenv("LOCALAPPDATA", localAppDataDir)
+
 	stateDir := filepath.Join(root, "state")
 	installDir := filepath.Join(root, "install")
 	dataDir := filepath.Join(root, "data")
@@ -69,11 +90,23 @@ func newAppImageUninstallFixture(
 		}
 	}
 
+	launcherExecutable := ""
+
+	if runtime.GOOS == "darwin" {
+		var err error
+
+		launcherExecutable, err = os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	desktopResult, err := desktopintegration.Install(
 		desktopintegration.Options{
-			ID:         "test-app",
-			Name:       "Test App",
-			Executable: installPath,
+			ID:                 "test-app",
+			Name:               "Test App",
+			Executable:         installPath,
+			LauncherExecutable: launcherExecutable,
 		},
 	)
 	if err != nil {

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.7] - 2026-12-29
+
+### Fixed
+
+- Few macOS and Windows related fixes.
+
 ## [0.9.6] - 2026-12-29
 
 ### Changed

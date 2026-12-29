@@ -80,7 +80,7 @@ func windowsStateRoot() (string, error) {
 		var err error
 		dir, err = os.UserCacheDir()
 		if err != nil {
-			return "", fmt.Errorf("resolve Windows local application data directory: %w", err)
+			return "", fmt.Errorf("resolve Windows state directory: %w", err)
 		}
 	}
 
@@ -123,11 +123,12 @@ func ConfigDir(app string) (string, error) {
 		return filepath.Join(dir, app), nil
 
 	case "windows":
-		dir, err := windowsStateRoot()
+		dir, err := windowsConfigRoot()
 		if err != nil {
 			return "", err
 		}
-		return filepath.Join(dir, app, "state"), nil
+
+		return filepath.Join(dir, app), nil
 
 	default:
 		if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
@@ -180,7 +181,7 @@ func StateDir(app string) (string, error) {
 			return "", err
 		}
 
-		return filepath.Join(dir, app), nil
+		return filepath.Join(dir, app, "state"), nil
 
 	default:
 		if dir := os.Getenv("XDG_STATE_HOME"); dir != "" {

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -11,9 +12,22 @@ func setupConfigTest(t *testing.T) string {
 	t.Helper()
 
 	home := t.TempDir()
+
+	appData := filepath.Join(home, "AppData", "Roaming")
+	localAppData := filepath.Join(home, "AppData", "Local")
+
+	for _, dir := range []string{appData, localAppData} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	xdg := filepath.Join(home, "xdg-config")
 
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", appData)
+	t.Setenv("LOCALAPPDATA", localAppData)
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 
 	path, err := Path()
@@ -59,6 +73,14 @@ func TestLoadDefaults(t *testing.T) {
 	}
 
 	wantBinaryDir := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+
+	if runtime.GOOS == "windows" {
+		wantBinaryDir = filepath.Join(
+			os.Getenv("LOCALAPPDATA"),
+			"Programs",
+			"pkgferry",
+		)
+	}
 
 	if cfg.Binary.InstallDir != wantBinaryDir {
 		t.Errorf("Binary.InstallDir = %q, want %q", cfg.Binary.InstallDir, wantBinaryDir)
@@ -109,7 +131,7 @@ func TestEnsureCreatesConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("permissions = %o, want 600", info.Mode().Perm())
 	}
 }
