@@ -207,6 +207,15 @@ Use the suggested command to remove the package through your distribution's pack
 | Windows  | `%APPDATA%\pkgferry\config.toml`                     | `%LOCALAPPDATA%\pkgferry\`                |
 | Android  | `~/.config/pkgferry/config.toml`                     | `~/.local/state/pkgferry/`                |
 
+## 🔸 Desktop integration support
+
+| Backend        | Linux            | macOS                                 | Windows                               | Android/Termux                        |
+| -------------- | ---------------- | ------------------------------------- | ------------------------------------- | ------------------------------------- |
+| AppImage       | Yes              | No (AppImage itself is not supported) | No (AppImage itself is not supported) | No (AppImage itself is not supported) |
+| Binary         | Yes              | Yes                                   | Yes                                   | Yes                                   |
+| Native package | Package-provided | No (no native package support)        | No (no native package support)        | Package-provided                      |
+| Bundle         | Yes              | Yes                                   | Yes                                   | Yes                                   |
+
 ## 🔸 Building from source
 
 ### Requirements
