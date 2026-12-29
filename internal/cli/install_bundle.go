@@ -13,18 +13,24 @@ import (
 
 func newBundleInstallCommand() *cobra.Command {
 	var (
-		id               string
-		name             string
-		releaseURL       string
-		releaseTagRegex  string
-		assetPattern     string
-		installDir       string
-		entrypoint       string
-		checksumURL      string
-		signatureURL     string
-		publicKeyURL     string
-		gpgFingerprint   string
-		requireSignature bool
+		id                   string
+		name                 string
+		description          string
+		iconURL              string
+		terminal             bool
+		categories           string
+		desktopIntegration   bool
+		noDesktopIntegration bool
+		releaseURL           string
+		releaseTagRegex      string
+		assetPattern         string
+		installDir           string
+		entrypoint           string
+		checksumURL          string
+		signatureURL         string
+		publicKeyURL         string
+		gpgFingerprint       string
+		requireSignature     bool
 	)
 
 	command := &cobra.Command{
@@ -47,6 +53,15 @@ Publisher SHA-256 checksums and detached GPG signatures can optionally be verifi
 			cfg, _, err := config.Load()
 			if err != nil {
 				return fmt.Errorf("load configuration: %w", err)
+			}
+
+			desktopEnabled, err := resolveDesktopIntegration(
+				cfg.Bundle.DesktopIntegration,
+				desktopIntegration,
+				noDesktopIntegration,
+			)
+			if err != nil {
+				return err
 			}
 
 			targetDir := cfg.Bundle.InstallDir
@@ -78,18 +93,23 @@ Publisher SHA-256 checksums and detached GPG signatures can optionally be verifi
 			}
 
 			result, err := manager.Install(cmd.Context(), bundle.Request{
-				ID:               id,
-				Name:             name,
-				ReleaseURL:       releaseURL,
-				ReleaseTagRegex:  releaseTagRegex,
-				AssetPattern:     assetPattern,
-				InstallDir:       targetDir,
-				Entrypoint:       entrypoint,
-				ChecksumURL:      checksumURL,
-				SignatureURL:     signatureURL,
-				PublicKeyURL:     publicKeyURL,
-				GPGFingerprint:   gpgFingerprint,
-				RequireSignature: requireSignature,
+				ID:                 id,
+				Name:               name,
+				Description:        description,
+				IconURL:            iconURL,
+				Terminal:           terminal,
+				Categories:         categories,
+				DesktopIntegration: desktopEnabled,
+				ReleaseURL:         releaseURL,
+				ReleaseTagRegex:    releaseTagRegex,
+				AssetPattern:       assetPattern,
+				InstallDir:         targetDir,
+				Entrypoint:         entrypoint,
+				ChecksumURL:        checksumURL,
+				SignatureURL:       signatureURL,
+				PublicKeyURL:       publicKeyURL,
+				GPGFingerprint:     gpgFingerprint,
+				RequireSignature:   requireSignature,
 			})
 			if err != nil {
 				return err
@@ -108,6 +128,17 @@ Publisher SHA-256 checksums and detached GPG signatures can optionally be verifi
 				return err
 			}
 
+			if result.DesktopPath != "" {
+				_, err := fmt.Fprintf(
+					cmd.OutOrStdout(),
+					"Desktop integration: %s\n",
+					result.DesktopPath,
+				)
+				if err != nil {
+					return err
+				}
+			}
+
 			if result.SignatureVerified {
 				_, err := fmt.Fprintf(
 					cmd.OutOrStdout(),
@@ -123,6 +154,12 @@ Publisher SHA-256 checksums and detached GPG signatures can optionally be verifi
 
 	command.Flags().StringVar(&id, "id", "", "Stable application identifier")
 	command.Flags().StringVar(&name, "name", "", "Application display name")
+	command.Flags().StringVar(&description, "description", "", "Application description for the desktop launcher")
+	command.Flags().StringVar(&iconURL, "icon-url", "", "Application icon URL (PNG/SVG, ICNS, or ICO depending on platform)")
+	command.Flags().StringVar(&categories, "categories", "Utility;", "Desktop application categories")
+	command.Flags().BoolVar(&terminal, "terminal", false, "Launch the application through a terminal")
+	command.Flags().BoolVar(&desktopIntegration, "desktop-integration", false, "Create a native application launcher")
+	command.Flags().BoolVar(&noDesktopIntegration, "no-desktop-integration", false, "Disable native application launcher creation")
 	command.Flags().StringVar(&releaseURL, "release-url", "", "Public HTML release page URL")
 	command.Flags().StringVar(&releaseTagRegex, "release-tag-regex", "", "Regex used to identify release tags")
 	command.Flags().StringVar(&assetPattern, "asset-regex", "", "Regex used to select an archive asset")

@@ -3,6 +3,8 @@ package binary
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 
 	desktopintegration "github.com/SmileLulz/pkgferry/internal/installer/desktop"
@@ -14,16 +16,6 @@ func (m *Manager) syncDesktopIntegration(
 	executable string,
 	previous *installState,
 ) (*desktopintegration.Result, error) {
-	if runtime.GOOS != "linux" {
-		if request.DesktopIntegration {
-			return nil, fmt.Errorf(
-				"desktop integration is currently supported only on Linux",
-			)
-		}
-
-		return &desktopintegration.Result{}, nil
-	}
-
 	if !request.DesktopIntegration {
 		if previous != nil {
 			if err := desktopintegration.RemoveManaged(
@@ -56,14 +48,27 @@ func (m *Manager) syncDesktopIntegration(
 		}
 	}
 
+	launcherExecutable := ""
+
+	if runtime.GOOS == "darwin" {
+		var err error
+
+		launcherExecutable, err = os.Executable()
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	result, err := desktopintegration.Install(
 		desktopintegration.Options{
-			ID:         request.ID,
-			Name:       request.Name,
-			Executable: executable,
+			ID:                 request.ID,
+			Name:               request.Name,
+			Executable:         executable,
+			LauncherExecutable: launcherExecutable,
 			Metadata: desktopintegration.Metadata{
-				Comment:    request.Description,
-				Categories: "Utility;",
+				Comment:          request.Description,
+				Categories:       "Utility;",
+				WorkingDirectory: filepath.Dir(executable),
 			},
 			Icon: icon,
 		},

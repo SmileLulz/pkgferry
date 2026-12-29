@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/SmileLulz/pkgferry/internal/installer"
+	desktopintegration "github.com/SmileLulz/pkgferry/internal/installer/desktop"
 )
 
 func (m *Manager) List() ([]installer.InstalledApplication, error) {
@@ -288,6 +289,10 @@ func (m *Manager) Uninstall(
 		return nil, fmt.Errorf("invalid bundle installation manifest: %w", err)
 	}
 
+	if err := desktopintegration.RemoveManaged(id, state.DesktopPath, state.IconPath); err != nil {
+		return nil, fmt.Errorf("remove bundle desktop integration: %w", err)
+	}
+
 	if err == nil {
 		for _, relative := range state.Files {
 			target, err := safeManagedPath(installPath, relative)
@@ -297,7 +302,6 @@ func (m *Manager) Uninstall(
 			}
 
 			if err != nil {
-				// A changed or replaced parent directory is left untouched.
 				continue
 			}
 
@@ -311,7 +315,6 @@ func (m *Manager) Uninstall(
 
 			if !fileInfo.Mode().IsRegular() ||
 				fileInfo.Mode()&os.ModeSymlink != 0 {
-				// Do not remove files replaced by symlinks or special files.
 				continue
 			}
 

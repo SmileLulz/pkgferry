@@ -42,7 +42,8 @@ type NativeConfig struct {
 }
 
 type BundleConfig struct {
-	InstallDir string `toml:"install_dir"`
+	InstallDir         string `toml:"install_dir"`
+	DesktopIntegration bool   `toml:"desktop_integration"`
 }
 
 type diskConfig struct {
@@ -69,7 +70,8 @@ func Default() *Config {
 			PackageFormat: "auto",
 		},
 		Bundle: BundleConfig{
-			InstallDir: appdirs.DefaultBundleInstallDir(),
+			InstallDir:         appdirs.DefaultBundleInstallDir(),
+			DesktopIntegration: false,
 		},
 	}
 }

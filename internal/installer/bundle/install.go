@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/SmileLulz/pkgferry/internal/appdirs"
+	desktopintegration "github.com/SmileLulz/pkgferry/internal/installer/desktop"
 	"github.com/SmileLulz/pkgferry/internal/installer/discovery"
 	"github.com/SmileLulz/pkgferry/internal/installer/integrity"
 )
@@ -27,6 +28,7 @@ const defaultMaxDownloadBytes int64 = 8 << 30
 type Request struct {
 	ID              string
 	Name            string
+	Description     string
 	ReleaseURL      string
 	ReleaseTagRegex string
 	AssetPattern    string
@@ -38,6 +40,11 @@ type Request struct {
 	PublicKeyURL     string
 	GPGFingerprint   string
 	RequireSignature bool
+
+	DesktopIntegration bool
+	IconURL            string
+	Terminal           bool
+	Categories         string
 }
 
 type Result struct {
@@ -50,6 +57,8 @@ type Result struct {
 	SHA256              string
 	SignatureVerified   bool
 	VerifiedFingerprint string
+	DesktopPath         string
+	IconPath            string
 }
 
 type ManagerOptions struct {
@@ -73,6 +82,12 @@ type installState struct {
 	Version             string    `json:"version"`
 	AssetURL            string    `json:"asset_url"`
 	AssetName           string    `json:"asset_name"`
+	Description         string    `json:"description,omitempty"`
+	Terminal            bool      `json:"terminal,omitempty"`
+	Categories          string    `json:"categories,omitempty"`
+	IconURL             string    `json:"icon_url,omitempty"`
+	DesktopPath         string    `json:"desktop_path,omitempty"`
+	IconPath            string    `json:"icon_path,omitempty"`
 	InstallPath         string    `json:"install_path"`
 	Entrypoint          string    `json:"entrypoint"`
 	Files               []string  `json:"files"`
@@ -400,6 +415,10 @@ func (m *Manager) Install(
 		Version:             version,
 		AssetURL:            asset.URL,
 		AssetName:           asset.Name,
+		Description:         request.Description,
+		Terminal:            request.Terminal,
+		Categories:          request.Categories,
+		IconURL:             request.IconURL,
 		InstallPath:         installPath,
 		Entrypoint:          entrypoint,
 		Files:               manifest.Files,
@@ -414,15 +433,62 @@ func (m *Manager) Install(
 		UpdatedAt:           time.Now().UTC(),
 	}
 
-	if err := writeState(statePath, newState); err != nil {
-		_ = os.RemoveAll(installPath)
+	var desktopResult *desktopintegration.Result
 
-		if restoreErr := restoreBackup(); restoreErr != nil {
-			return nil, fmt.Errorf(
-				"save bundle state: %w; rollback failed: %v",
-				err,
-				restoreErr,
+	if request.DesktopIntegration {
+		desktopResult, err = m.syncDesktopIntegration(
+			ctx,
+			request,
+			installPath,
+			oldState,
+		)
+		if err != nil {
+			if existing {
+				_ = os.RemoveAll(installPath)
+
+				if restoreErr := restoreBackup(); restoreErr != nil {
+					return nil, fmt.Errorf(
+						"desktop integration failed: %w; installation rollback failed: %v",
+						err,
+						restoreErr,
+					)
+				}
+
+				_ = m.restorePreviousDesktop(ctx, oldState)
+			} else {
+				_ = os.RemoveAll(installPath)
+			}
+
+			return nil, fmt.Errorf("install bundle desktop integration: %w", err)
+		}
+
+		newState.DesktopPath = desktopResult.DesktopPath
+		newState.IconPath = desktopResult.IconPath
+	}
+
+	if err := writeState(statePath, newState); err != nil {
+		if desktopResult != nil {
+			_ = desktopintegration.RemoveManaged(
+				request.ID,
+				desktopResult.DesktopPath,
+				desktopResult.IconPath,
 			)
+
+			_ = m.restorePreviousDesktop(ctx, oldState)
+		}
+
+		if existing {
+			_ = os.RemoveAll(installPath)
+
+			if restoreErr := restoreBackup(); restoreErr != nil {
+				return nil, fmt.Errorf(
+					"save bundle state: %w; installation rollback failed: %v",
+					err,
+					restoreErr,
+				)
+			}
+		} else {
+			_ = os.RemoveAll(installPath)
 		}
 
 		return nil, fmt.Errorf("save bundle installation state: %w", err)
@@ -440,11 +506,26 @@ func (m *Manager) Install(
 		}
 	}
 
+	if !request.DesktopIntegration && oldState != nil {
+		if err := desktopintegration.RemoveManaged(
+			request.ID,
+			oldState.DesktopPath,
+			oldState.IconPath,
+		); err != nil {
+			return nil, fmt.Errorf(
+				"bundle installed but previous desktop integration could not be removed: %w",
+				err,
+			)
+		}
+	}
+
 	return &Result{
 		Action:              action,
 		ID:                  request.ID,
 		Name:                request.Name,
 		Version:             version,
+		DesktopPath:         newState.DesktopPath,
+		IconPath:            newState.IconPath,
 		Path:                filepath.Join(installPath, filepath.FromSlash(entrypoint)),
 		InstallDir:          installPath,
 		SHA256:              digest,

@@ -3,6 +3,7 @@ package desktop
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -21,20 +22,22 @@ const MaxIconFileSize = 8 << 20
 var appIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 type Metadata struct {
-	Comment     string
-	GenericName string
-	Categories  string
-	Terminal    bool
-	FieldCode   string
-	AppImage    bool
+	Comment          string
+	GenericName      string
+	Categories       string
+	Terminal         bool
+	FieldCode        string
+	AppImage         bool
+	WorkingDirectory string
 }
 
 type Options struct {
-	ID         string
-	Name       string
-	Executable string
-	Metadata   Metadata
-	Icon       []byte
+	ID                 string
+	Name               string
+	Executable         string
+	LauncherExecutable string
+	Metadata           Metadata
+	Icon               []byte
 }
 
 type Result struct {
@@ -66,6 +69,41 @@ func ValidateIcon(data []byte) (string, error) {
 
 	if bytes.HasPrefix(data, pngMagic) {
 		return ".png", nil
+	}
+
+	if len(data) >= 6 &&
+		binary.LittleEndian.Uint16(data[0:2]) == 0 &&
+		binary.LittleEndian.Uint16(data[2:4]) == 1 {
+
+		count := binary.LittleEndian.Uint16(data[4:6])
+		required := 6 + int(count)*16
+
+		if count == 0 || required > len(data) {
+			return "", fmt.Errorf("invalid ICO image")
+		}
+
+		for i := 0; i < int(count); i++ {
+			offset := 6 + i*16
+			size := binary.LittleEndian.Uint32(data[offset+8 : offset+12])
+			position := binary.LittleEndian.Uint32(data[offset+12 : offset+16])
+
+			if size == 0 ||
+				uint64(position)+uint64(size) > uint64(len(data)) {
+				return "", fmt.Errorf("invalid ICO image data")
+			}
+		}
+
+		return ".ico", nil
+	}
+
+	if len(data) >= 8 && string(data[:4]) == "icns" {
+		size := binary.BigEndian.Uint32(data[4:8])
+
+		if size != uint32(len(data)) || size < 8 {
+			return "", fmt.Errorf("invalid ICNS image")
+		}
+
+		return ".icns", nil
 	}
 
 	decoder := xml.NewDecoder(bytes.NewReader(data))
@@ -160,7 +198,7 @@ func ValidateIcon(data []byte) (string, error) {
 	return ".svg", nil
 }
 
-func Install(options Options) (*Result, error) {
+func installLinux(options Options) (*Result, error) {
 	if !appIDPattern.MatchString(options.ID) {
 		return nil, fmt.Errorf("invalid application ID for desktop integration")
 	}
@@ -207,6 +245,12 @@ func Install(options Options) (*Result, error) {
 			return nil, err
 		}
 
+		if ext != ".png" && ext != ".svg" {
+			return nil, fmt.Errorf(
+				"Linux desktop icons must use PNG or SVG format",
+			)
+		}
+
 		iconName = options.ID
 
 		directory := "scalable"
@@ -241,7 +285,7 @@ func Install(options Options) (*Result, error) {
 	}, nil
 }
 
-func RemoveManaged(id, desktopPath, iconPath string) error {
+func removeLinux(id, desktopPath, iconPath string) error {
 	if !appIDPattern.MatchString(id) {
 		return fmt.Errorf("invalid application ID for desktop cleanup")
 	}
@@ -272,7 +316,7 @@ func RemoveManaged(id, desktopPath, iconPath string) error {
 	return nil
 }
 
-func RemoveOldIcon(id, previous, current string) error {
+func removeOldLinuxIcon(id, previous, current string) error {
 	if previous == "" || previous == current {
 		return nil
 	}
@@ -374,6 +418,15 @@ func desktopFileContents(
 
 	writeDesktopLine(&content, "Name=", escapeDesktopValue(name))
 	writeDesktopLine(&content, "Exec=", execLine)
+
+	if metadata.WorkingDirectory != "" {
+		writeDesktopLine(
+			&content,
+			"Path=",
+			escapeDesktopValue(metadata.WorkingDirectory),
+		)
+	}
+
 	writeDesktopLine(&content, "Icon=", escapeDesktopValue(iconName))
 	writeDesktopLine(&content, "Terminal=", terminal)
 	writeDesktopLine(&content, "Categories=", normalizeCategories(metadata.Categories))
@@ -483,7 +536,11 @@ func userDataHome() (string, error) {
 	return filepath.Join(home, ".local", "share"), nil
 }
 
-func writeAtomicFile(destination string, data []byte, mode os.FileMode) error {
+func writeAtomicFile(
+	destination string,
+	data []byte,
+	mode os.FileMode,
+) error {
 	dir := filepath.Dir(destination)
 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -517,5 +574,43 @@ func writeAtomicFile(destination string, data []byte, mode os.FileMode) error {
 		return err
 	}
 
-	return os.Rename(temporary, destination)
+	existing, err := os.Lstat(destination)
+
+	if errors.Is(err, os.ErrNotExist) {
+		return os.Rename(temporary, destination)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if !existing.Mode().IsRegular() ||
+		existing.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf(
+			"refusing to replace a non-regular destination: %s",
+			destination,
+		)
+	}
+
+	backup := temporary + ".backup"
+
+	if err := os.Rename(destination, backup); err != nil {
+		return fmt.Errorf("backup existing file: %w", err)
+	}
+
+	if err := os.Rename(temporary, destination); err != nil {
+		if restoreErr := os.Rename(backup, destination); restoreErr != nil {
+			return fmt.Errorf(
+				"replace file: %w; restore previous file: %v",
+				err,
+				restoreErr,
+			)
+		}
+
+		return err
+	}
+
+	_ = os.Remove(backup)
+
+	return nil
 }

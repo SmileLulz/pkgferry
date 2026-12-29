@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.4] - 2026-12-29
+
+### Added
+
+- Proper desktop integration support.
+
 ## [0.9.3] - 2026-12-29
 
 ### Added

@@ -17,13 +17,14 @@ func TestInstallAndRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := Install(Options{
+	result, err := installLinux(Options{
 		ID:         "example",
 		Name:       "Example App",
 		Executable: executable,
 		Metadata: Metadata{
-			Comment:    "A useful application for Linux",
-			Categories: "Utility;",
+			Comment:          "A useful application for Linux",
+			Categories:       "Utility;",
+			WorkingDirectory: filepath.Dir(executable),
 		},
 	})
 	if err != nil {
@@ -56,7 +57,11 @@ func TestInstallAndRemove(t *testing.T) {
 		t.Error("desktop entry is missing application description")
 	}
 
-	if err := RemoveManaged("example", result.DesktopPath, result.IconPath); err != nil {
+	if !strings.Contains(content, "Path="+escapeDesktopValue(filepath.Dir(executable))+"\n") {
+		t.Error("desktop entry is missing its working directory")
+	}
+
+	if err := removeLinux("example", result.DesktopPath, result.IconPath); err != nil {
 		t.Fatal(err)
 	}
 
@@ -79,7 +84,7 @@ func TestInstallWithIcon(t *testing.T) {
 		0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A,
 	}
 
-	result, err := Install(Options{
+	result, err := installLinux(Options{
 		ID:         "example",
 		Name:       "Example",
 		Executable: executable,
@@ -97,7 +102,7 @@ func TestInstallWithIcon(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := RemoveManaged("example", result.DesktopPath, result.IconPath); err != nil {
+	if err := removeLinux("example", result.DesktopPath, result.IconPath); err != nil {
 		t.Fatal(err)
 	}
 }
