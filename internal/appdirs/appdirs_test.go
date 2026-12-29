@@ -101,6 +101,7 @@ func TestStateDirPlatformLayout(t *testing.T) {
 		want = filepath.Join(
 			dirs.localAppData,
 			"pkgferry",
+			"state",
 		)
 
 	default:

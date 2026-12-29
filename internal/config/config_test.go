@@ -143,23 +143,6 @@ install_dir_subfolder = true
 	}
 }
 
-func TestLoadLegacyAppImageDirectory(t *testing.T) {
-	path := setupConfigTest(t)
-
-	writeConfigTest(t, path, `appimage_install_dir = "~/OldApplications"`)
-
-	cfg, _, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := filepath.Join(os.Getenv("HOME"), "OldApplications")
-
-	if cfg.AppImage.InstallDir != want {
-		t.Errorf("InstallDir = %q, want %q", cfg.AppImage.InstallDir, want)
-	}
-}
-
 func TestLoadNativePackageFormat(t *testing.T) {
 	path := setupConfigTest(t)
 
@@ -196,32 +179,6 @@ package_format = "unsupported"
 
 	if _, _, err := Load(); err == nil {
 		t.Fatal("expected invalid native package format error")
-	}
-}
-
-func TestNewConfigTakesPrecedenceOverLegacyKey(t *testing.T) {
-	path := setupConfigTest(t)
-
-	writeConfigTest(
-		t,
-		path,
-		`
-appimage_install_dir = "~/OldApplications"
-
-[appimage]
-install_dir = "~/NewApplications"
-`,
-	)
-
-	cfg, _, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := filepath.Join(os.Getenv("HOME"), "NewApplications")
-
-	if cfg.AppImage.InstallDir != want {
-		t.Errorf("InstallDir = %q, want %q", cfg.AppImage.InstallDir, want)
 	}
 }
 

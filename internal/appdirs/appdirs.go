@@ -123,11 +123,11 @@ func ConfigDir(app string) (string, error) {
 		return filepath.Join(dir, app), nil
 
 	case "windows":
-		dir, err := windowsConfigRoot()
+		dir, err := windowsStateRoot()
 		if err != nil {
 			return "", err
 		}
-		return filepath.Join(dir, app), nil
+		return filepath.Join(dir, app, "state"), nil
 
 	default:
 		if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {

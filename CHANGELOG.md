@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.6] - 2026-12-29
+
+### Changed
+
+- Changed Windows state folder to inside `state` folder.
+
+### Removed
+
+- Removed legacy AppImage install directory config compatibility.
+
 ## [0.9.4] - 2026-12-29
 
 ### Added

@@ -47,11 +47,10 @@ type BundleConfig struct {
 }
 
 type diskConfig struct {
-	AppImage                 AppImageConfig `toml:"appimage"`
-	Binary                   BinaryConfig   `toml:"binary"`
-	Native                   NativeConfig   `toml:"native"`
-	Bundle                   BundleConfig   `toml:"bundle"`
-	LegacyAppImageInstallDir string         `toml:"appimage_install_dir"`
+	AppImage AppImageConfig `toml:"appimage"`
+	Binary   BinaryConfig   `toml:"binary"`
+	Native   NativeConfig   `toml:"native"`
+	Bundle   BundleConfig   `toml:"bundle"`
 }
 
 func Default() *Config {
@@ -156,11 +155,6 @@ func Load() (*Config, string, error) {
 	metadata, err := toml.Decode(string(data), &disk)
 	if err != nil {
 		return nil, path, fmt.Errorf("parse %s: %w", path, err)
-	}
-
-	if !metadata.IsDefined("appimage", "install_dir") &&
-		metadata.IsDefined("appimage_install_dir") {
-		disk.AppImage.InstallDir = disk.LegacyAppImageInstallDir
 	}
 
 	cfg.AppImage = disk.AppImage
