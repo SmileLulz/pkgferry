@@ -15,6 +15,7 @@ func newGenerateCommand() *cobra.Command {
 		newAppImageGenerateCommand(),
 		newBinaryGenerateCommand(),
 		newNativeGenerateCommand(),
+		newBundleGenerateCommand(),
 	)
 
 	return generate

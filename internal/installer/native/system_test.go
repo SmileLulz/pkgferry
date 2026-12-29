@@ -35,6 +35,87 @@ func TestParseOSReleaseRejectsInvalidQuotedValue(t *testing.T) {
 	}
 }
 
+func TestParseDEBPackageMetadata(t *testing.T) {
+	tests := []struct {
+		name    string
+		output  string
+		want    packageMetadata
+		wantErr bool
+	}{
+		{
+			name: "Termux labelled metadata",
+			output: `Package: example-package
+Version: 1.2.3
+Architecture: aarch64
+`,
+			want: packageMetadata{
+				Name:         "example-package",
+				Version:      "1.2.3",
+				Architecture: "aarch64",
+			},
+		},
+		{
+			name: "Debian labelled metadata",
+			output: `Package: example-package
+Version: 1.2.3-1
+Architecture: arm64
+`,
+			want: packageMetadata{
+				Name:         "example-package",
+				Version:      "1.2.3-1",
+				Architecture: "arm64",
+			},
+		},
+		{
+			name:   "Legacy three-value output",
+			output: "example-package\n1.2.3\naarch64\n",
+			want: packageMetadata{
+				Name:         "example-package",
+				Version:      "1.2.3",
+				Architecture: "aarch64",
+			},
+		},
+		{
+			name: "Missing architecture",
+			output: `Package: example-package
+Version: 1.2.3
+`,
+			wantErr: true,
+		},
+		{
+			name: "Duplicate field",
+			output: `Package: example-package
+Package: another-package
+Version: 1.2.3
+Architecture: aarch64
+`,
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseDEBPackageMetadata(tt.output)
+
+			if (err != nil) != tt.wantErr {
+				t.Fatalf(
+					"parseDEBPackageMetadata() error = %v, wantErr %v",
+					err,
+					tt.wantErr,
+				)
+			}
+
+			if err != nil {
+				return
+			}
+
+			if *got != tt.want {
+				t.Errorf("got %+v, want %+v", *got, tt.want)
+			}
+		})
+	}
+}
+
 func TestContainsAnyDistroIDs(t *testing.T) {
 	tests := []struct {
 		value string

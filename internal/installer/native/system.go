@@ -293,6 +293,67 @@ func parseOSRelease(data string) (map[string]string, error) {
 	return values, nil
 }
 
+func parseDEBPackageMetadata(output string) (*packageMetadata, error) {
+	values := make(map[string]string, 3)
+
+	for line := range strings.SplitSeq(output, "\n") {
+		line = strings.TrimSpace(line)
+
+		if line == "" {
+			continue
+		}
+
+		key, value, found := strings.Cut(line, ":")
+		if !found {
+			continue
+		}
+
+		key = strings.ToLower(strings.TrimSpace(key))
+		value = strings.TrimSpace(value)
+
+		switch key {
+		case "package", "version", "architecture":
+			if _, exists := values[key]; exists {
+				return nil, fmt.Errorf("duplicate %s field", key)
+			}
+
+			values[key] = value
+		}
+	}
+
+	if len(values) == 0 {
+		fields := strings.Fields(output)
+
+		if len(fields) == 3 {
+			values["package"] = fields[0]
+			values["version"] = fields[1]
+			values["architecture"] = fields[2]
+		}
+	}
+
+	name := values["package"]
+	version := values["version"]
+	architecture := values["architecture"]
+
+	if !packageNamePattern.MatchString(name) {
+		return nil, fmt.Errorf("invalid or missing package name %q", name)
+	}
+
+	if version == "" {
+		return nil, fmt.Errorf("package version is missing")
+	}
+
+	if architecture == "" {
+		return nil, fmt.Errorf("package architecture is missing")
+	}
+
+	return &packageMetadata{
+		Name:         name,
+		Version:      version,
+		Architecture: architecture,
+	}, nil
+}
+
 func containsAny(value string, candidates ...string) bool {
 	for field := range strings.FieldsSeq(value) {
 		for _, candidate := range candidates {

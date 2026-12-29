@@ -133,14 +133,14 @@ You can also install applications without generating a script:
 ```bash
 pkgferry install appimage --help
 pkgferry install binary --help
-pkgferry install native --help
 pkgferry install bundle --help
+pkgferry install native --help
 ```
 
 Example:
 
 ```bash
-pkgferry install appimage \
+pkgferry install binary \
     --id example \
     --name "Example Application" \
     --release-url "https://github.com/OWNER/REPOSITORY/releases/latest"

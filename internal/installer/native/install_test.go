@@ -30,7 +30,7 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte
 
 		return fmt.Appendf(
 			nil,
-			"example-package\n1.2.3\n%s\n",
+			"Package: example-package\nVersion: 1.2.3\nArchitecture: %s\n",
 			arch,
 		), nil
 

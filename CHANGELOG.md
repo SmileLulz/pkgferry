@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.9] - 2026-12-30
+
+### Added
+
+- Added `bundle` script generation (forgot in previous release).
+
+### Fixed
+
+- Fixed dpkg metadata parsing bug.
+
 ## [0.9.7] - 2026-12-29
 
 ### Fixed

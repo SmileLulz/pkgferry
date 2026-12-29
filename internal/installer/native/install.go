@@ -514,32 +514,18 @@ func (m *Manager) readPackageMetadata(
 		return nil, fmt.Errorf("read native package metadata: %w", err)
 	}
 
-	fields := strings.Fields(output)
-	if len(fields) != 3 {
-		return nil, fmt.Errorf(
-			"unexpected package metadata output: expected name, version, and architecture",
-		)
+	metadata, err := parseDEBPackageMetadata(output)
+	if err != nil {
+		return nil, fmt.Errorf("parse DEB package metadata: %w", err)
 	}
 
-	if !packageNamePattern.MatchString(fields[0]) {
-		return nil, fmt.Errorf("invalid package name %q", fields[0])
-	}
-
-	if strings.TrimSpace(fields[1]) == "" {
-		return nil, fmt.Errorf("package version is empty")
-	}
-
-	return &packageMetadata{
-		Name:         fields[0],
-		Version:      fields[1],
-		Architecture: fields[2],
-	}, nil
+	return metadata, nil
 }
 
 func parseArchPackageMetadata(output string) (*packageMetadata, error) {
 	values := make(map[string]string, 3)
 
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		line = strings.TrimSpace(line)
 
 		if line == "" || strings.HasPrefix(line, "#") {
