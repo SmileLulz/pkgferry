@@ -1,6 +1,6 @@
 <div align="center">
   <h1>pkgferry</h1>
-  <h3>A lightweight command-line tool for installing and updating Linux applications from public release pages.</h3>
+  <h3>A lightweight command-line tool for installing and updating applications from public release pages; supporting Linux, macOS, Windows, and Android/Termux.</h3>
   <p>It generates small, standalone Bash installer scripts for individual applications. These scripts can discover releases, select the correct asset, verify downloads, and install applications without requiring a hosting service or release API.</p>
 </div>
 
@@ -14,7 +14,7 @@
 
 ## 🔸 Features
 
-- Generate standalone bash installer scripts.
+- Generate standalone Bash installer scripts.
 - Discover releases from public HTML release pages.
 - Select assets based on architecture and configurable matching rules.
 - Verify SHA-256 checksums.
@@ -308,7 +308,7 @@ The cross-compilation matrix includes:
 
 ## 🔸 AI Disclosure
 
-This project is NOT vibecoded, but includes AI assisted codes, that are properly reviewed, modified, and tested by me.
+This project is NOT vibecoded, but includes AI assisted codes that are properly reviewed, modified, and tested by me.
 
 ## 🔸 License
 
