@@ -3,13 +3,19 @@ package bundle
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	sevenzipwriter "github.com/go-filesystems/sevenzip"
+	"github.com/klauspost/compress/zstd"
+	"github.com/ulikunitz/xz"
 )
 
 type zipTestEntry struct {
@@ -133,9 +139,19 @@ func TestDetectArchiveFormat(t *testing.T) {
 		{"application.tar", ArchiveTAR, false},
 		{"application.tar.gz", ArchiveTARGZ, false},
 		{"application.tgz", ArchiveTARGZ, false},
-		{"application.tar.xz", "", true},
-		{"application.tar.zst", "", true},
-		{"application.7z", "", true},
+		{"application.tar.bz2", ArchiveTARBZ2, false},
+		{"application.tbz2", ArchiveTARBZ2, false},
+		{"application.tbz", ArchiveTARBZ2, false},
+		{"application.tar.bz", ArchiveTARBZ2, false},
+		{"application.tar.xz", ArchiveTARXZ, false},
+		{"application.txz", ArchiveTARXZ, false},
+		{"application.tar.zst", ArchiveTARZST, false},
+		{"application.tzst", ArchiveTARZST, false},
+		{"application.7z", Archive7Z, false},
+		{"application.7Z", Archive7Z, false},
+		{"application.tar.lz4", "", true},
+		{"application.rar", "", true},
+		{"application.dmg", "", true},
 		{"application.exe", "", true},
 	}
 
@@ -451,5 +467,323 @@ func TestExtractRejectsNonEmptyDestination(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("expected non-empty destination to be rejected")
+	}
+}
+
+func createTestTARPayload(t *testing.T) []byte {
+	t.Helper()
+
+	var buffer bytes.Buffer
+
+	writer := tar.NewWriter(&buffer)
+
+	contents := "portable application"
+
+	if err := writer.WriteHeader(&tar.Header{
+		Name:     "app/bin/myapp",
+		Mode:     0o755,
+		Size:     int64(len(contents)),
+		Typeflag: tar.TypeReg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := writer.Write([]byte(contents)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	return buffer.Bytes()
+}
+
+func assertExtendedArchiveExtracts(
+	t *testing.T,
+	archivePath string,
+) {
+	t.Helper()
+
+	destination := newStagingDir(t)
+
+	manifest, err := ExtractArchive(
+		context.Background(),
+		archivePath,
+		destination,
+		ArchiveLimits{},
+	)
+	if err != nil {
+		t.Fatalf("ExtractArchive(): %v", err)
+	}
+
+	executable := filepath.Join(
+		destination,
+		"app",
+		"bin",
+		"myapp",
+	)
+
+	data, err := os.ReadFile(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(data) != "portable application" {
+		t.Errorf(
+			"extracted contents = %q, want portable application",
+			data,
+		)
+	}
+
+	if len(manifest.Files) != 1 {
+		t.Errorf(
+			"manifest contains %d files, want 1",
+			len(manifest.Files),
+		)
+	}
+}
+
+func TestExtractTARXZ(t *testing.T) {
+	payload := createTestTARPayload(t)
+
+	var buffer bytes.Buffer
+
+	writer, err := xz.NewWriter(&buffer)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := writer.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	archivePath := filepath.Join(t.TempDir(), "test.tar.xz")
+
+	if err := os.WriteFile(
+		archivePath,
+		buffer.Bytes(),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	assertExtendedArchiveExtracts(t, archivePath)
+}
+
+func TestExtractTARZST(t *testing.T) {
+	payload := createTestTARPayload(t)
+
+	var buffer bytes.Buffer
+
+	writer, err := zstd.NewWriter(
+		&buffer,
+		zstd.WithEncoderConcurrency(1),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := writer.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	archivePath := filepath.Join(t.TempDir(), "test.tar.zst")
+
+	if err := os.WriteFile(
+		archivePath,
+		buffer.Bytes(),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	assertExtendedArchiveExtracts(t, archivePath)
+}
+
+func TestExtractTARBZ2(t *testing.T) {
+	executable, err := exec.LookPath("bzip2")
+	if err != nil {
+		t.Skip("bzip2 executable unavailable; skipping fixture generation")
+	}
+
+	payload := createTestTARPayload(t)
+
+	command := exec.Command(executable, "-c")
+	command.Stdin = bytes.NewReader(payload)
+
+	compressed, err := command.Output()
+	if err != nil {
+		t.Fatalf("create BZIP2 archive: %v", err)
+	}
+
+	archivePath := filepath.Join(t.TempDir(), "test.tar.bz2")
+
+	if err := os.WriteFile(archivePath, compressed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	assertExtendedArchiveExtracts(t, archivePath)
+}
+
+func createTest7Z(
+	t *testing.T,
+	symlink bool,
+) string {
+	t.Helper()
+
+	archivePath := filepath.Join(t.TempDir(), "test.7z")
+
+	file, err := os.Create(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writer, err := sevenzipwriter.NewWriter(file)
+	if err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+
+	if err := writer.AddDir("app", 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writer.AddDir("app/bin", 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if symlink {
+		err = writer.AddSymlink(
+			"app/bin/myapp",
+			"../../outside",
+		)
+	} else {
+		contents := "portable application"
+
+		err = writer.AddFile(
+			`app\bin\myapp`,
+			0o755,
+			int64(len(contents)),
+			strings.NewReader(contents),
+		)
+	}
+
+	if err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+
+	if err := writer.Close(); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	return archivePath
+}
+
+func TestExtract7Z(t *testing.T) {
+	archivePath := createTest7Z(t, false)
+
+	assertExtendedArchiveExtracts(t, archivePath)
+}
+
+func TestExtract7ZRejectsSymlink(t *testing.T) {
+	archivePath := createTest7Z(t, true)
+	destination := newStagingDir(t)
+
+	_, err := ExtractArchive(
+		context.Background(),
+		archivePath,
+		destination,
+		ArchiveLimits{},
+	)
+
+	if err == nil {
+		t.Fatal("expected 7-Zip symbolic link to be rejected")
+	}
+}
+
+func TestSevenZipRelativePath(t *testing.T) {
+	tests := []struct {
+		name    string
+		want    string
+		wantErr bool
+	}{
+		{
+			name: "app\\bin\\myapp",
+			want: "app/bin/myapp",
+		},
+		{
+			name: "app/bin/myapp",
+			want: "app/bin/myapp",
+		},
+		{
+			name:    `..\outside`,
+			wantErr: true,
+		},
+		{
+			name:    `C:\Windows\System32`,
+			wantErr: true,
+		},
+		{
+			name:    `\\server\share\file`,
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := sevenZipRelativePath(tt.name)
+
+			if (err != nil) != tt.wantErr {
+				t.Fatalf(
+					"sevenZipRelativePath() error = %v, wantErr %v",
+					err,
+					tt.wantErr,
+				)
+			}
+
+			if err == nil && got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestArchiveFileSuffix(t *testing.T) {
+	tests := []struct {
+		format ArchiveFormat
+		want   string
+	}{
+		{ArchiveZIP, ".zip"},
+		{ArchiveTAR, ".tar"},
+		{ArchiveTARGZ, ".tar.gz"},
+		{ArchiveTARBZ2, ".tar.bz2"},
+		{ArchiveTARXZ, ".tar.xz"},
+		{ArchiveTARZST, ".tar.zst"},
+		{Archive7Z, ".7z"},
+	}
+
+	for _, tt := range tests {
+		t.Run(string(tt.format), func(t *testing.T) {
+			got := archiveFileSuffix(tt.format)
+
+			if got != tt.want {
+				t.Errorf("suffix = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

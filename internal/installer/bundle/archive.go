@@ -3,25 +3,35 @@ package bundle
 import (
 	"archive/tar"
 	"archive/zip"
+	"compress/bzip2"
 	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/bodgit/sevenzip"
+	"github.com/klauspost/compress/zstd"
+	"github.com/ulikunitz/xz"
 )
 
 type ArchiveFormat string
 
 const (
-	ArchiveZIP   ArchiveFormat = "zip"
-	ArchiveTAR   ArchiveFormat = "tar"
-	ArchiveTARGZ ArchiveFormat = "tar.gz"
+	ArchiveZIP    ArchiveFormat = "zip"
+	ArchiveTAR    ArchiveFormat = "tar"
+	ArchiveTARGZ  ArchiveFormat = "tar.gz"
+	ArchiveTARBZ2 ArchiveFormat = "tar.bz2"
+	ArchiveTARXZ  ArchiveFormat = "tar.xz"
+	ArchiveTARZST ArchiveFormat = "tar.zst"
+	Archive7Z     ArchiveFormat = "7z"
 )
 
 const (
@@ -56,17 +66,56 @@ func DetectArchiveFormat(name string) (ArchiveFormat, error) {
 		strings.HasSuffix(lower, ".tgz"):
 		return ArchiveTARGZ, nil
 
+	case strings.HasSuffix(lower, ".tar.bz2"),
+		strings.HasSuffix(lower, ".tbz2"),
+		strings.HasSuffix(lower, ".tbz"),
+		strings.HasSuffix(lower, ".tar.bz"):
+		return ArchiveTARBZ2, nil
+
+	case strings.HasSuffix(lower, ".tar.xz"),
+		strings.HasSuffix(lower, ".txz"):
+		return ArchiveTARXZ, nil
+
+	case strings.HasSuffix(lower, ".tar.zst"),
+		strings.HasSuffix(lower, ".tzst"):
+		return ArchiveTARZST, nil
+
 	case strings.HasSuffix(lower, ".tar"):
 		return ArchiveTAR, nil
+
+	case strings.HasSuffix(lower, ".7z"):
+		return Archive7Z, nil
 
 	case strings.HasSuffix(lower, ".zip"):
 		return ArchiveZIP, nil
 
 	default:
 		return "", fmt.Errorf(
-			"unsupported archive format %q; supported formats are ZIP, TAR and TAR.GZ",
+			"unsupported archive format %q; supported formats are "+
+				"ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST and 7Z",
 			name,
 		)
+	}
+}
+
+func archiveFileSuffix(format ArchiveFormat) string {
+	switch format {
+	case ArchiveZIP:
+		return ".zip"
+	case ArchiveTAR:
+		return ".tar"
+	case ArchiveTARGZ:
+		return ".tar.gz"
+	case ArchiveTARBZ2:
+		return ".tar.bz2"
+	case ArchiveTARXZ:
+		return ".tar.xz"
+	case ArchiveTARZST:
+		return ".tar.zst"
+	case Archive7Z:
+		return ".7z"
+	default:
+		return ""
 	}
 }
 
@@ -148,6 +197,21 @@ func ExtractArchive(
 
 	case ArchiveTARGZ:
 		err = state.extractTARGZ(ctx, archivePath)
+
+	case ArchiveTARBZ2:
+		err = state.extractTARBZ2(ctx, archivePath)
+
+	case ArchiveTARXZ:
+		err = state.extractTARXZ(ctx, archivePath)
+
+	case ArchiveTARZST:
+		err = state.extractTARZST(ctx, archivePath)
+
+	case Archive7Z:
+		err = state.extract7Z(ctx, archivePath)
+
+	default:
+		err = fmt.Errorf("unsupported archive format %q", format)
 	}
 
 	if err != nil {
@@ -593,7 +657,7 @@ func (s *extractionState) extractTAR(
 				return err
 			}
 
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			if relative == "" {
 				return fmt.Errorf("TAR contains a file with an empty path")
 			}
@@ -649,4 +713,216 @@ func (s *extractionState) extractTARGZ(
 	defer gzipReader.Close()
 
 	return s.extractTAR(ctx, gzipReader)
+}
+
+func (s *extractionState) extractTARBZ2(
+	ctx context.Context,
+	archivePath string,
+) error {
+	file, err := os.Open(archivePath)
+	if err != nil {
+		return fmt.Errorf("open TAR.BZ2 archive: %w", err)
+	}
+	defer file.Close()
+
+	reader := bzip2.NewReader(
+		contextReader{
+			ctx:    ctx,
+			reader: file,
+		},
+	)
+
+	return s.extractTAR(ctx, reader)
+}
+
+func (s *extractionState) extractTARXZ(
+	ctx context.Context,
+	archivePath string,
+) error {
+	file, err := os.Open(archivePath)
+	if err != nil {
+		return fmt.Errorf("open TAR.XZ archive: %w", err)
+	}
+	defer file.Close()
+
+	reader, err := (xz.ReaderConfig{
+		// Prevent excessive memory allocation from hostile XZ headers.
+		DictCap: 128 << 20,
+	}).NewReader(
+		contextReader{
+			ctx:    ctx,
+			reader: file,
+		},
+	)
+	if err != nil {
+		return fmt.Errorf("open XZ stream: %w", err)
+	}
+
+	return s.extractTAR(ctx, reader)
+}
+
+func (s *extractionState) extractTARZST(
+	ctx context.Context,
+	archivePath string,
+) error {
+	file, err := os.Open(archivePath)
+	if err != nil {
+		return fmt.Errorf("open TAR.ZST archive: %w", err)
+	}
+	defer file.Close()
+
+	decoder, err := zstd.NewReader(
+		contextReader{
+			ctx:    ctx,
+			reader: file,
+		},
+		zstd.WithDecoderConcurrency(1),
+		zstd.WithDecoderMaxWindow(128<<20),
+		zstd.WithDecoderMaxMemory(256<<20),
+	)
+	if err != nil {
+		return fmt.Errorf("open Zstandard stream: %w", err)
+	}
+	defer decoder.Close()
+
+	return s.extractTAR(ctx, decoder)
+}
+
+func sevenZipRelativePath(name string) (string, error) {
+	// 7-Zip archives may store Windows-style path separators.
+	// Normalize first, then run the same security validation as TAR/ZIP.
+	name = strings.ReplaceAll(name, `\`, "/")
+
+	return archiveRelativePath(name)
+}
+
+func (s *extractionState) extract7Z(
+	ctx context.Context,
+	archivePath string,
+) error {
+	reader, err := sevenzip.OpenReader(archivePath)
+	if err != nil {
+		return fmt.Errorf("open 7-Zip archive: %w", err)
+	}
+	defer reader.Close()
+
+	for _, entry := range reader.File {
+		if err := s.recordEntry(ctx); err != nil {
+			return err
+		}
+
+		relative, err := sevenZipRelativePath(entry.Name)
+		if err != nil {
+			return err
+		}
+
+		info := entry.FileInfo()
+		mode := entry.Mode()
+
+		// Reject links before attempting to access their contents.
+		if mode&fs.ModeSymlink != 0 {
+			return fmt.Errorf(
+				"7-Zip symbolic links are not supported: %q",
+				entry.Name,
+			)
+		}
+
+		if info.IsDir() || mode.IsDir() {
+			if relative == "" {
+				continue
+			}
+
+			if err := s.addDirectory(relative); err != nil {
+				return err
+			}
+
+			continue
+		}
+
+		if relative == "" {
+			return fmt.Errorf(
+				"7-Zip contains a file with an empty path",
+			)
+		}
+
+		if !mode.IsRegular() {
+			return fmt.Errorf(
+				"7-Zip contains an unsupported file type: %q",
+				entry.Name,
+			)
+		}
+
+		// Check the declared uncompressed size BEFORE opening the entry.
+		// For highly compressed archives.
+		size := entry.UncompressedSize
+
+		if size > uint64(1<<63-1) {
+			return fmt.Errorf(
+				"7-Zip entry is too large: %q",
+				entry.Name,
+			)
+		}
+
+		remaining := s.limits.MaxExtractedBytes - s.totalBytes
+
+		if remaining < 0 || size > uint64(remaining) {
+			return fmt.Errorf(
+				"7-Zip archive exceeds maximum extracted size",
+			)
+		}
+
+		input, err := entry.Open()
+		if err != nil {
+			return fmt.Errorf(
+				"open 7-Zip entry %q: %w",
+				entry.Name,
+				err,
+			)
+		}
+
+		err = s.addFile(
+			ctx,
+			relative,
+			input,
+			int64(size),
+			os.FileMode(mode),
+		)
+
+		// Consume EOF to trigger the 7z reader's final CRC validation.
+		// The entry must not contain more data than its declared size.
+		if err == nil {
+			var extra [1]byte
+
+			n, probeErr := io.ReadFull(input, extra[:])
+
+			if n > 0 {
+				err = fmt.Errorf(
+					"7-Zip entry %q exceeds its declared size",
+					entry.Name,
+				)
+			} else if probeErr != io.EOF {
+				err = fmt.Errorf(
+					"verify 7-Zip entry %q: %w",
+					entry.Name,
+					probeErr,
+				)
+			}
+		}
+
+		closeErr := input.Close()
+
+		if err != nil {
+			return err
+		}
+
+		if closeErr != nil {
+			return fmt.Errorf(
+				"close 7-Zip entry %q: %w",
+				entry.Name,
+				closeErr,
+			)
+		}
+	}
+
+	return nil
 }

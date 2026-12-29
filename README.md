@@ -148,8 +148,21 @@ pkgferry install binary \
 
 Native package format is detected automatically from the host distribution by default.
 
-Protable bundle supports `.zip`, `.tar`, `.tar.gz` and `.tgz`. The archive must contain an application compatible with the target operating
-system and architecture. Every bundle requires an explicit entrypoint relative to the archive root.
+Portable bundles support:
+
+- ZIP (`.zip`)
+- TAR (`.tar`)
+- GZIP-compressed TAR (`.tar.gz`, `.tgz`)
+- BZIP2-compressed TAR (`.tar.bz2`, `.tbz`, `.tbz2`)
+- XZ-compressed TAR (`.tar.xz`, `.txz`)
+- Zstandard-compressed TAR (`.tar.zst`, `.tzst`)
+- 7-Zip (`.7z`)
+
+Archive extraction is implemented in Go and does not require external
+extraction utilities.
+
+Password-protected 7-Zip archives and multi-volume 7-Zip releases are
+not currently supported.
 
 ### List installed applications
 

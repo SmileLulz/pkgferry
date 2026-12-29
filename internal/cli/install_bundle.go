@@ -38,7 +38,7 @@ func newBundleInstallCommand() *cobra.Command {
 		Short: "Install or update a portable application bundle",
 		Long: `Install or update a portable application bundle from a public HTML release page.
 
-Supported formats: ZIP, TAR and TAR.GZ.
+Supported formats: ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST and 7-Zip.
 
 The application is extracted into an isolated, application-specific directory.
 The entrypoint must be specified relative to the archive root.

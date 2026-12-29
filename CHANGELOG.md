@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.0] - 2026-12-30
+
+### Added
+
+- Added `TAR.BZ2`, `TAR.XZ`, `TAR.ZST` and `7-Zip` support in bundle installer.
+
+### Removed
+
+- Removed cross build step from `.github/workflows/ci.yml`.
+
 ## [0.9.9] - 2026-12-30
 
 ### Added

@@ -257,8 +257,7 @@ func newBundleGenerateCommand() *cobra.Command {
 		Use:   "bundle <output-path>",
 		Short: "Generate a portable bundle installer script",
 		Long: `Generate a portable bundle installer script.
-Supported archive formats: ZIP, TAR and TAR.GZ/TGZ.
-`,
+Supported archive formats: ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST and 7-Zip.`,
 		Args: cobra.ExactArgs(1),
 
 		RunE: func(cmd *cobra.Command, args []string) error {

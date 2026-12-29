@@ -187,3 +187,70 @@ func TestSelectArchiveAssetForHost(t *testing.T) {
 		})
 	}
 }
+
+func TestSelectArchiveAssetExtendedFormats(t *testing.T) {
+	tests := []struct {
+		name  string
+		goos  string
+		arch  string
+		asset string
+	}{
+		{
+			name:  "Linux BZIP2",
+			goos:  "linux",
+			arch:  "amd64",
+			asset: "app-linux-amd64.tar.bz2",
+		},
+		{
+			name:  "Linux XZ",
+			goos:  "linux",
+			arch:  "amd64",
+			asset: "app-linux-amd64.tar.xz",
+		},
+		{
+			name:  "Linux Zstandard",
+			goos:  "linux",
+			arch:  "amd64",
+			asset: "app-linux-amd64.tar.zst",
+		},
+		{
+			name:  "Windows 7-Zip",
+			goos:  "windows",
+			arch:  "amd64",
+			asset: "app-windows-amd64.7z",
+		},
+		{
+			name:  "macOS XZ",
+			goos:  "darwin",
+			arch:  "arm64",
+			asset: "app-darwin-arm64.txz",
+		},
+		{
+			name:  "Termux Zstandard",
+			goos:  "android",
+			arch:  "arm64",
+			asset: "app-termux-aarch64.tzst",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := selectArchiveAssetForHost(
+				[]discovery.Asset{
+					{Name: tt.asset},
+				},
+				"",
+				"",
+				tt.goos,
+				tt.arch,
+			)
+			if err != nil {
+				t.Fatalf("selectArchiveAssetForHost(): %v", err)
+			}
+
+			if got.Name != tt.asset {
+				t.Errorf("selected %q, want %q", got.Name, tt.asset)
+			}
+		})
+	}
+}

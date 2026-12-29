@@ -605,10 +605,7 @@ func (m *Manager) download(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf(
-			"bundle download returned HTTP %s",
-			resp.Status,
-		)
+		return "", "", fmt.Errorf("bundle download returned HTTP %s", resp.Status)
 	}
 
 	if resp.ContentLength > m.maxBytes {
@@ -620,11 +617,10 @@ func (m *Manager) download(
 		return "", "", err
 	}
 
-	suffix := map[ArchiveFormat]string{
-		ArchiveZIP:   ".zip",
-		ArchiveTAR:   ".tar",
-		ArchiveTARGZ: ".tar.gz",
-	}[format]
+	suffix := archiveFileSuffix(format)
+	if suffix == "" {
+		return "", "", fmt.Errorf("unsupported archive format %q", format)
+	}
 
 	file, err := os.CreateTemp(stageDir, ".pkgferry-archive-*"+suffix)
 	if err != nil {
